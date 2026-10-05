@@ -7,6 +7,14 @@
   run, so there is no Electron shell and no virtual machine to boot.
 </p>
 
+<p align="center">
+  <a href="docs/assets/docklite-explainer.mp4">
+    <img src="docs/assets/docklite-explainer-poster.jpg" alt="DockLite explainer video: 26 MB, in your browser" width="720">
+  </a>
+  <br>
+  <sub>▶ <a href="docs/assets/docklite-explainer.mp4">Watch the 1-minute explainer</a>: why DockLite exists, how it works, and a quick tour of the app.</sub>
+</p>
+
 ---
 
 ## Why DockLite?
