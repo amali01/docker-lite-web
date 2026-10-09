@@ -24,7 +24,10 @@
     "server:typecheck": "tsc -p server/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "FORCE_COLOR=0 playwright test"
+    "test:e2e": "FORCE_COLOR=0 playwright test",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p server/tsconfig.json",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm server:test",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

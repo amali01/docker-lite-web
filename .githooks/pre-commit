@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fast gate only (lint + typecheck, a few seconds); CI runs the full `pnpm check`.
+pnpm lint && pnpm typecheck
