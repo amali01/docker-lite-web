@@ -29,12 +29,19 @@ interface RunContainerDialogProps {
   onRun: (payload: RunContainerPayload) => Promise<void>;
 }
 
+/** Which half of a two-field row is blank while the other is filled; null when complete or empty. */
+function missingHalf(first: string, second: string): "first" | "second" | null {
+  if (Boolean(first.trim()) === Boolean(second.trim())) return null;
+  return first.trim() ? "second" : "first";
+}
+
 export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunContainerDialogProps) {
   const [imageName, setImageName] = useState("");
   const [containerName, setContainerName] = useState("");
   const [ports, setPorts] = useState<PortMapping[]>([{ host: "", container: "" }]);
   const [envVars, setEnvVars] = useState<EnvVar[]>([{ key: "", value: "" }]);
   const [volumes, setVolumes] = useState<VolumeMount[]>([{ source: "", target: "" }]);
+  const [showRowErrors, setShowRowErrors] = useState(false);
 
   const addRow = <T,>(setter: Dispatch<SetStateAction<T[]>>, empty: T) => {
     setter((prev) => [...prev, empty]);
@@ -59,6 +66,7 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
     setPorts([{ host: "", container: "" }]);
     setEnvVars([{ key: "", value: "" }]);
     setVolumes([{ source: "", target: "" }]);
+    setShowRowErrors(false);
   };
 
   const handleSubmit = async () => {
@@ -67,12 +75,16 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
       return;
     }
 
+    setShowRowErrors(true);
+    if (ports.some(({ host, container }) => missingHalf(host, container)) ||
+        volumes.some(({ source, target }) => missingHalf(source, target))) return;
+
     await onRun({
       image: imageName.trim(),
       name: containerName.trim() || undefined,
-      ports: ports.filter((port) => port.host && port.container),
+      ports: ports.filter((port) => port.host.trim() && port.container.trim()),
       envVars: envVars.filter((envVar) => envVar.key.trim()),
-      volumes: volumes.filter((volume) => volume.source && volume.target),
+      volumes: volumes.filter((volume) => volume.source.trim() && volume.target.trim()),
     });
 
     reset();
@@ -121,28 +133,43 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
               </button>
             </div>
             <div className="space-y-1.5">
-              {ports.map((port, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <Input
-                    placeholder="Host port"
-                    value={port.host}
-                    onChange={(event) => updateRow(setPorts, index, "host", event.target.value)}
-                    className="bg-background border-border font-mono text-sm h-8 flex-1"
-                  />
-                  <span className="text-muted-foreground text-xs font-mono">→</span>
-                  <Input
-                    placeholder="Container port"
-                    value={port.container}
-                    onChange={(event) => updateRow(setPorts, index, "container", event.target.value)}
-                    className="bg-background border-border font-mono text-sm h-8 flex-1"
-                  />
-                  {ports.length > 1 && (
-                    <button type="button" onClick={() => removeRow(setPorts, index)} className="p-1 text-muted-foreground hover:text-destructive">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+              {ports.map((port, index) => {
+                const missing = showRowErrors ? missingHalf(port.host, port.container) : null;
+                const errorId = `port-row-${index}-error`;
+                return (
+                <div key={index}>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      placeholder="Host port"
+                      aria-invalid={missing === "first" || undefined}
+                      aria-describedby={missing === "first" ? errorId : undefined}
+                      value={port.host}
+                      onChange={(event) => updateRow(setPorts, index, "host", event.target.value)}
+                      className="bg-background border-border font-mono text-sm h-8 flex-1"
+                    />
+                    <span className="text-muted-foreground text-xs font-mono">→</span>
+                    <Input
+                      placeholder="Container port"
+                      aria-invalid={missing === "second" || undefined}
+                      aria-describedby={missing === "second" ? errorId : undefined}
+                      value={port.container}
+                      onChange={(event) => updateRow(setPorts, index, "container", event.target.value)}
+                      className="bg-background border-border font-mono text-sm h-8 flex-1"
+                    />
+                    {ports.length > 1 && (
+                      <button type="button" onClick={() => removeRow(setPorts, index)} className="p-1 text-muted-foreground hover:text-destructive">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {missing && (
+                    <p id={errorId} className="text-xs text-destructive" role="alert">
+                      Port row {index + 1}: {missing === "second" ? "Container port" : "Host port"} is required
+                    </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -195,28 +222,43 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
               </button>
             </div>
             <div className="space-y-1.5">
-              {volumes.map((volume, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <Input
-                    placeholder="Host path or volume"
-                    value={volume.source}
-                    onChange={(event) => updateRow(setVolumes, index, "source", event.target.value)}
-                    className="bg-background border-border font-mono text-sm h-8 flex-1"
-                  />
-                  <span className="text-muted-foreground text-xs font-mono">:</span>
-                  <Input
-                    placeholder="Container path"
-                    value={volume.target}
-                    onChange={(event) => updateRow(setVolumes, index, "target", event.target.value)}
-                    className="bg-background border-border font-mono text-sm h-8 flex-1"
-                  />
-                  {volumes.length > 1 && (
-                    <button type="button" onClick={() => removeRow(setVolumes, index)} className="p-1 text-muted-foreground hover:text-destructive">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+              {volumes.map((volume, index) => {
+                const missing = showRowErrors ? missingHalf(volume.source, volume.target) : null;
+                const errorId = `volume-row-${index}-error`;
+                return (
+                <div key={index}>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      placeholder="Host path or volume"
+                      aria-invalid={missing === "first" || undefined}
+                      aria-describedby={missing === "first" ? errorId : undefined}
+                      value={volume.source}
+                      onChange={(event) => updateRow(setVolumes, index, "source", event.target.value)}
+                      className="bg-background border-border font-mono text-sm h-8 flex-1"
+                    />
+                    <span className="text-muted-foreground text-xs font-mono">:</span>
+                    <Input
+                      placeholder="Container path"
+                      aria-invalid={missing === "second" || undefined}
+                      aria-describedby={missing === "second" ? errorId : undefined}
+                      value={volume.target}
+                      onChange={(event) => updateRow(setVolumes, index, "target", event.target.value)}
+                      className="bg-background border-border font-mono text-sm h-8 flex-1"
+                    />
+                    {volumes.length > 1 && (
+                      <button type="button" onClick={() => removeRow(setVolumes, index)} className="p-1 text-muted-foreground hover:text-destructive">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {missing && (
+                    <p id={errorId} className="text-xs text-destructive" role="alert">
+                      Volume row {index + 1}: {missing === "second" ? "Container path" : "Host path or volume"} is required
+                    </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
