@@ -1,4 +1,4 @@
-import { RawData, WebSocketServer } from "ws";
+import { WebSocketServer } from "ws";
 import { createServer as createHttpServer } from "node:http";
 import { config as loadEnv } from "dotenv";
 import type { Duplex } from "node:stream";
@@ -9,6 +9,7 @@ import { DockLiteAuth } from "./auth/middleware";
 import { assertBindIsServable, getRuntimeConfig } from "./runtime/config";
 import { isTrustedOrigin } from "./http/origin";
 import { BackendError } from "./types";
+import { bridgeExec } from "./exec-bridge";
 
 loadEnv({ path: "server/.env", quiet: true });
 
@@ -16,25 +17,9 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
-function rawDataToBuffer(data: RawData) {
-  if (Buffer.isBuffer(data)) {
-    return data;
-  }
-
-  if (data instanceof ArrayBuffer) {
-    return Buffer.from(data);
-  }
-
-  if (Array.isArray(data)) {
-    return Buffer.concat(data.map((chunk) => Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-  }
-
-  return Buffer.from(data);
-}
-
 function rejectUpgrade(socket: Duplex, statusCode: number, message: string) {
   socket.write(
-    `HTTP/1.1 ${statusCode} ${statusCode === 401 ? "Unauthorized" : "Forbidden"}\r\n` +
+    `HTTP/1.1 ${statusCode} ${statusCode === 400 ? "Bad Request" : statusCode === 401 ? "Unauthorized" : "Forbidden"}\r\n` +
     "Connection: close\r\n" +
     "Content-Type: text/plain\r\n\r\n" +
     `${message}`,
@@ -81,7 +66,14 @@ async function main() {
   };
 
   server.on("upgrade", async (request, socket, head) => {
-    const url = new URL(request.url || "", `http://${request.headers.host}`);
+    let url: URL;
+    try {
+      url = new URL(request.url || "", `http://${request.headers.host}`);
+    } catch (error) {
+      console.warn("Invalid WebSocket upgrade URL", getErrorMessage(error));
+      rejectUpgrade(socket, 400, "Invalid WebSocket upgrade URL");
+      return;
+    }
     const match = url.pathname.match(/^\/api\/containers\/([^/]+)\/exec$/);
 
     if (!match) {
@@ -105,40 +97,20 @@ async function main() {
       const rows = parseInt(url.searchParams.get("rows") || "24", 10);
 
       wss.handleUpgrade(request, socket, head, async (ws) => {
+        // Until the bridge owns the socket, an 'error' with no listener would crash Node.
+        const logSetupError = (error: Error) => console.error("Exec WebSocket error", error);
+        ws.on("error", logSetupError);
         try {
           const backend = await engine.getActiveBackend();
           const { stream, exec } = await backend.execContainer(containerId, cols, rows);
 
-          ws.on("message", (msg: RawData) => {
-            const text = typeof msg === "string" ? msg : rawDataToBuffer(msg).toString("utf8");
-
-            if (text) {
-              try {
-                const payload = JSON.parse(text);
-                if (payload.type === "resize") {
-                  exec.resize({ w: payload.cols, h: payload.rows }).catch(() => {});
-                  return;
-                }
-              } catch {
-                // ignore resize parse errors and pass raw data through
-              }
-            }
-            stream.write(rawDataToBuffer(msg));
-          });
-
-          stream.on("data", (chunk: Buffer) => {
-            if (ws.readyState === ws.OPEN) {
-              ws.send(chunk);
-            }
-          });
-
-          stream.on("end", () => {
-            ws.close();
-          });
-
-          ws.on("close", () => {
+          ws.off("error", logSetupError);
+          if (ws.readyState !== ws.OPEN) {
+            stream.on("error", (error: Error) => console.error("Exec stream error after the client left", error));
             stream.end();
-          });
+            return;
+          }
+          bridgeExec(ws, { stream, exec });
         } catch (error) {
           console.error("Exec error", error);
           if (ws.readyState === ws.OPEN) {
