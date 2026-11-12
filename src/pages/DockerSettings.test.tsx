@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { render } from "@testing-library/react";
 import { authConfigQueryKey } from "@/hooks/use-auth";
+import { toast } from "sonner";
 
 const fetchMock = vi.fn<typeof fetch>();
 const testTargetPayload = {
@@ -91,6 +92,19 @@ const authConfigFixture = {
 } as const;
 
 describe("DockerSettings", () => {
+  it("reports a new backend requiring sign-in as reachable", async () => {
+    const success = vi.spyOn(toast, "success").mockImplementation(() => "toast");
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).startsWith("https://new.example")) return Promise.resolve(new Response(null, { status: 401 }));
+      return original ? original(input, init) : Promise.reject(new Error("Unexpected request"));
+    });
+    renderWithProviders(<DockerSettings />);
+    fireEvent.change(screen.getByLabelText("Backend Base URL"), { target: { value: "https://new.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Test Connection" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Backend reachable, sign-in required"));
+    success.mockRestore();
+  });
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);

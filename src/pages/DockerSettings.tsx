@@ -671,6 +671,10 @@ export default function DockerSettings() {
                   }
                   toast.success("Connection succeeded");
                 } catch (error) {
+                  if (error instanceof ApiClientError && error.status === 401 && apiBaseUrl.trim().replace(/\/+$/, "") !== getApiBaseUrl().replace(/\/+$/, "")) {
+                    toast.success("Backend reachable, sign-in required");
+                    return;
+                  }
                   toast.error(error instanceof Error ? error.message : "Connection failed");
                 }
               }}

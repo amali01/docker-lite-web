@@ -15,6 +15,7 @@ const authRuntimeState: AuthRuntimeState = {
 export class ApiClientError extends Error {
   code: string;
   details?: string;
+  status?: number;
 
   constructor(message: string, code = "unknown_error", details?: string) {
     super(message);
@@ -63,6 +64,11 @@ export function setApiBaseUrl(url: string) {
     return;
   }
 
+  const nextUrl = url.trim().replace(/\/+$/, "") || DEFAULT_API_BASE_URL;
+  if (nextUrl !== getApiBaseUrl().replace(/\/+$/, "")) {
+    resetAuthRuntimeState();
+  }
+
   if (!url.trim()) {
     window.localStorage.removeItem(LOCAL_STORAGE_KEY);
     return;
@@ -88,7 +94,7 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
     Accept: "application/json",
     "Content-Type": "application/json",
     ...callerHeaders,
-    ...(includeAuth && authRuntimeState.token ? { Authorization: `Bearer ${authRuntimeState.token}` } : {}),
+    ...(includeAuth && authRuntimeState.token && (baseUrl ?? getApiBaseUrl()).replace(/\/+$/, "") === getApiBaseUrl().replace(/\/+$/, "") ? { Authorization: `Bearer ${authRuntimeState.token}` } : {}),
   };
 
   const response = await fetch(`${baseUrl ?? getApiBaseUrl()}${path}`, {
@@ -102,14 +108,18 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
     try {
       errorBody = (await response.json()) as ApiErrorResponse;
     } catch {
-      throw new ApiClientError(`Request failed with status ${response.status}`, "http_error");
+      const error = new ApiClientError(`Request failed with status ${response.status}`, "http_error");
+      error.status = response.status;
+      throw error;
     }
 
-    throw new ApiClientError(
-      errorBody.error.message,
-      errorBody.error.code,
-      errorBody.error.details,
+    const error = new ApiClientError(
+      errorBody?.error?.message ?? `Request failed with status ${response.status}`,
+      errorBody?.error?.code ?? "http_error",
+      errorBody?.error?.details,
     );
+    error.status = response.status;
+    throw error;
   }
 
   if (response.status === 204) {

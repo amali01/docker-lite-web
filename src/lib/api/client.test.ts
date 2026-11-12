@@ -3,6 +3,7 @@ import {
   apiRequest,
   attachStreamTicket,
   getApiBaseUrl,
+  getAuthToken,
   resetAuthRuntimeState,
   resolveStreamEndpoint,
   setApiBaseUrl,
@@ -28,6 +29,20 @@ describe("api client auth behavior", () => {
     setApiBaseUrl("http://127.0.0.1:9001");
 
     expect(getApiBaseUrl()).toBe("http://127.0.0.1:9001");
+  });
+
+  it("does not send the stored token to another backend", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true })));
+    setAuthRuntimeState({ token: "secret" });
+    await apiRequest("/api/engine", { baseUrl: "https://other.example", auth: true });
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+  });
+
+  it("clears the token when saving a different backend", () => {
+    setAuthRuntimeState({ token: "secret" });
+    setApiBaseUrl("https://other.example");
+    expect(getAuthToken()).toBeNull();
+    expect(window.localStorage.getItem("docklite.auth-token")).toBeNull();
   });
 
   it("adds the bearer token to authenticated requests", async () => {
