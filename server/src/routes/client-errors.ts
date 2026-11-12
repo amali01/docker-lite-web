@@ -12,10 +12,11 @@ const clientErrorSchema = z.object({
   url: z.string().max(500).optional(),
 });
 
-// Credentials never reach the log: stream tickets and tokens in URLs, bearer tokens and JWTs.
+// Credentials never reach the log. Query strings go entirely (matching parameter names
+// could be dodged with percent-encoding), as do bearer tokens and JWT-shaped strings.
 const redact = (value: string) =>
   value
-    .replace(/([?&](?:ticket|token|access_token|auth|key|password|secret)=)[^&\s#"']+/gi, "$1[redacted]")
+    .replace(/\?[^\s#"'`)<>]*/g, "?[query removed]")
     .replace(/\bBearer\s+[\w.~+/=-]+/gi, "Bearer [redacted]")
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[redacted-jwt]");
 // Control characters out, so a report cannot forge extra log lines; the stack keeps its own newlines.

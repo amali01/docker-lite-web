@@ -87,7 +87,9 @@ for count in $COUNTS; do
   fi
   echo "==> Measuring with $count running containers"
   for i in $(seq $((have + 1)) "$count"); do
-    CREATED+=("$(docker run -d --name "perf-$i" "$IMAGE" sleep 3600)")
+    # Create, record, then start: a container that fails to start is still cleaned up.
+    CREATED+=("$(docker create --name "perf-$i" "$IMAGE" sleep 3600)")
+    docker start "${CREATED[-1]}" > /dev/null
   done
   sleep 2
   node "$PERF_DIR/bench.mjs" "http://127.0.0.1:$PORT" "$WORK/docker.log" "$count" >> "$WORK/runs.jsonl"

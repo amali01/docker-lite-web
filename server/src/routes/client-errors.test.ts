@@ -72,13 +72,13 @@ describe("POST /api/client-errors", () => {
       .post("/api/client-errors")
       .send({
         kind: "api",
-        message: "GET http://127.0.0.1:9010/api/x/logs/stream?ticket=abc123&tail=5 failed",
+        message: "GET http://127.0.0.1:9010/api/x/logs/stream?%74icket=abc123&tail=5 failed",
         stack: `Error: Authorization: Bearer ${jwt}\n  at fetch (/app?token=s3cret)`,
         url: "/containers?access_token=zzz",
       });
     const logged = String(error.mock.calls[0][0]);
     expect(logged).not.toMatch(/abc123|s3cret|zzz|eyJhbGci/);
-    expect(logged).toContain("ticket=[redacted]&tail=5");
+    expect(logged).toContain("/logs/stream?[query removed] failed");
     expect(logged).toContain("Bearer [redacted]");
   });
 });
