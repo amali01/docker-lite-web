@@ -172,6 +172,18 @@ describe("ContainerDetails route", () => {
     expect(useContainerStatsMock).toHaveBeenCalledWith("container-123");
   });
 
+  it("shows the engine error while dependent queries remain pending", () => {
+    useEngineInfoMock.mockReturnValue({ error: new Error("engine unavailable") });
+    const pending = { isLoading: false, isPending: true, error: null };
+    useContainerDetailsMock.mockReturnValue(pending);
+    useContainerInspectMock.mockReturnValue(pending);
+    useContainerStatsMock.mockReturnValue(pending);
+
+    renderDetailsRoute();
+
+    expect(screen.getByText("Unable to load container details")).toBeInTheDocument();
+  });
+
   it("renders an error state when any detail query fails", () => {
     useContainerDetailsMock.mockReturnValue({
       isLoading: false,

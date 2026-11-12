@@ -32,21 +32,21 @@ export default function ContainerDetails() {
     statsQuery.isLoading ||
     statsQuery.isPending;
 
-  if (isLoading) {
-    return (
-      <div className="p-4 md:p-6">
-        <ApiState title="Loading container details" description="DockLite is fetching container detail data." />
-      </div>
-    );
-  }
-
-  if (detailsQuery.error || inspectQuery.error || statsQuery.error) {
+  if (engineQuery.error || detailsQuery.error || inspectQuery.error || statsQuery.error) {
     return (
       <div className="p-4 md:p-6">
         <ApiState
           title="Unable to load container details"
           description="DockLite could not fetch container detail data from the selected engine."
         />
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="p-4 md:p-6">
+        <ApiState title="Loading container details" description="DockLite is fetching container detail data." />
       </div>
     );
   }
