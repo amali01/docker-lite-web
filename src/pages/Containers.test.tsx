@@ -272,6 +272,24 @@ describe("Containers Page", () => {
     });
   });
 
+  it("includes filtered-out members in the stack deletion confirmation", async () => {
+    const originalFetch = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/api/containers")) {
+        return Promise.resolve(new Response(JSON.stringify([...containers, { ...containers[2], id: "ctr-4", name: "sportseventhub-web" }])));
+      }
+      return originalFetch?.(input, init);
+    });
+    renderWithProviders(<Containers />);
+    await screen.findByText("sportseventhub");
+    fireEvent.click(screen.getByRole("radio", { name: "Show running containers" }));
+    fireEvent.click(screen.getByTitle("Delete stack"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining("all 3 containers"));
+    expect(within(dialog).getByText("sports-postgres")).toBeInTheDocument();
+    expect(within(dialog).getByText("sportseventhub-redis")).toBeInTheDocument();
+  });
+
   it("states the count before a bulk delete and removes each container once confirmed", async () => {
     renderWithProviders(<Containers />);
     await screen.findByText("nginx-proxy");

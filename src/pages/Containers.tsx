@@ -109,10 +109,11 @@ export default function Containers() {
     }
   };
 
-  const handleGroupAction = async (action: "start" | "stop" | "remove", project: string, projectContainers: ContainerSummary[]) => {
+  const handleGroupAction = async (action: "start" | "stop" | "remove", project: string) => {
     // Removing a stack takes every labelled member in one call, so the
     // confirmation lists them rather than just naming the project.
-    if (action === "remove" && !(await confirm(describeContainerRemoval(projectContainers, project)))) {
+    const labeledContainers = containers.filter((container) => container.composeProject === project);
+    if (action === "remove" && !(await confirm(describeContainerRemoval(labeledContainers, project)))) {
       return;
     }
 
@@ -131,7 +132,7 @@ export default function Containers() {
 
       await removeComposeProjectMutation.mutateAsync(project);
 
-      if (logsContainer && projectContainers.some((container) => container.id === logsContainer.id)) {
+      if (logsContainer && labeledContainers.some((container) => container.id === logsContainer.id)) {
         setLogsContainer(null);
       }
 
@@ -330,7 +331,7 @@ export default function Containers() {
                             {runningCount === 0 ? (
                               <button
                                 type="button"
-                                onClick={() => void handleGroupAction("start", entry.project, entry.items)}
+                                onClick={() => void handleGroupAction("start", entry.project)}
                                 className="rounded p-2 text-success transition-colors hover:bg-success/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 title="Start stack"
                               >
@@ -339,7 +340,7 @@ export default function Containers() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => void handleGroupAction("stop", entry.project, entry.items)}
+                                onClick={() => void handleGroupAction("stop", entry.project)}
                                 className="rounded p-2 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 title="Stop stack"
                               >
@@ -348,7 +349,7 @@ export default function Containers() {
                             )}
                             <button
                               type="button"
-                              onClick={() => void handleGroupAction("remove", entry.project, entry.items)}
+                              onClick={() => void handleGroupAction("remove", entry.project)}
                               className="rounded p-2 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               title="Delete stack"
                             >
