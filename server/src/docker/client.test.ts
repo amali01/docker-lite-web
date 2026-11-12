@@ -973,6 +973,26 @@ describe("per-container stats cache", () => {
     expect(afterRestart.sampledAt).toBe("2024-01-01T00:00:04.000Z");
   });
 
+  it("caps the per-container cache at 200 entries, dropping the oldest", async () => {
+    const original = runningContainerFixture();
+    if (!original) throw new Error("missing fixture");
+    const backend = await createDockerBackend({}, "tcp://test");
+    const startedAt = (n: number) => new Date(Date.UTC(2024, 0, 1, 0, 0, n)).toISOString();
+    const statsAfterStart = async (n: number) => {
+      original.State = { ...original.State, StartedAt: startedAt(n) };
+      await backend.getContainerStats("original1");
+    };
+
+    // Each restart is a new cache key; 201 of them push the first one out.
+    for (let n = 0; n <= 200; n += 1) await statsAfterStart(n);
+    expect(engine.statsCalls).toHaveLength(201);
+
+    await statsAfterStart(200); // newest entry: still cached
+    expect(engine.statsCalls).toHaveLength(201);
+    await statsAfterStart(0); // oldest entry: evicted, so the daemon is asked again
+    expect(engine.statsCalls).toHaveLength(202);
+  });
+
   it("never serves a cached running sample once the container has stopped", async () => {
     const original = runningContainerFixture();
     if (!original) throw new Error("missing fixture");
