@@ -25,6 +25,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "FORCE_COLOR=0 playwright test",
+    "perf:measure": "bash scripts/perf/run.sh",
     "typecheck": "tsc -p tsconfig.app.json && tsc -p server/tsconfig.json",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm server:test",
     "prepare": "git config core.hooksPath .githooks || true"
