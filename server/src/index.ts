@@ -112,7 +112,11 @@ async function main() {
           }
           bridgeExec(ws, { stream, exec });
         } catch (error) {
-          console.error("Exec error", error);
+          if (error instanceof BackendError && error.status < 500) {
+            console.warn("Exec refused:", error.message);
+          } else {
+            console.error("Exec error", error);
+          }
           if (ws.readyState === ws.OPEN) {
             ws.send(`\r\n\x1b[31m[ERROR] Failed to start terminal: ${getErrorMessage(error)}\x1b[0m\r\n`);
           }

@@ -8,6 +8,7 @@ import {
   parseImageReference,
 } from "./client";
 import { inferComposeProjectFromName } from "../../../src/lib/compose-project";
+import { BackendError } from "../types";
 
 /**
  * A minimal in-memory stand-in for the Docker Engine, just rich enough to
@@ -83,8 +84,10 @@ const engine = vi.hoisted(() => {
     statsFailure: false,
     statsGate: null as Promise<void> | null,
     failures: { pull: false, create: false, start: false },
+    execFailure: null as Error | null,
     nextId: 0,
     reset() {
+      this.execFailure = null;
       this.logStream.stream = null;
       this.containers.clear();
       this.listed = [];
@@ -158,6 +161,13 @@ vi.mock("dockerode", () => {
     async logs() {
       if (!engine.logStream.stream) throw new Error("missing log stream");
       return engine.logStream.stream;
+    }
+
+    async exec() {
+      if (engine.execFailure) {
+        throw engine.execFailure;
+      }
+      throw new Error("exec not stubbed");
     }
 
     async stats() {
@@ -409,6 +419,28 @@ describe("createDockerBackendFromEnv", () => {
         }),
       ]),
     );
+  });
+});
+
+describe("execContainer error mapping", () => {
+  it("maps a 409 from Docker (container stopped or paused) to container_not_running", async () => {
+    engine.execFailure = Object.assign(new Error("(HTTP code 409) container stopped/paused"), { statusCode: 409 });
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    const error = await backend.execContainer("original1", 80, 24).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(BackendError);
+    expect(error).toMatchObject({ status: 409, code: "container_not_running", message: "Container is not running" });
+  });
+
+  it("still maps other exec errors to internal_error", async () => {
+    engine.execFailure = new Error("exec refused by daemon");
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    const error = await backend.execContainer("original1", 80, 24).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(BackendError);
+    expect(error).toMatchObject({ status: 500, code: "internal_error", message: "exec refused by daemon" });
   });
 });
 

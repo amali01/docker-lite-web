@@ -1712,6 +1712,10 @@ export async function createDockerBackend(
         }
         return { stream, exec };
       } catch (error) {
+        // Docker answers exec on a stopped or paused container with 409.
+        if (typeof error === "object" && error !== null && "statusCode" in error && error.statusCode === 409) {
+          throw new BackendError(409, "container_not_running", "Container is not running");
+        }
         throw createBackendError(error);
       }
     },
