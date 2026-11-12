@@ -34,7 +34,6 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
 
   // Before CORS: CORS is not mounted in sameOriginMode, and never applies to
   // simple cross-origin POSTs at all. This is the CSRF gate for both modes.
-  app.use("/api", requestLog());
   app.use("/api", requireTrustedOrigin);
 
   if (!sameOriginMode) {
@@ -52,6 +51,8 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
     );
   }
 
+  // After the origin gates, so requests rejected there never reach the log.
+  app.use("/api", requestLog());
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/api/health", (_request, response) => {

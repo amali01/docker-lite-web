@@ -64,4 +64,21 @@ describe("POST /api/client-errors", () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0][0]).split("\n")).toHaveLength(1);
   });
+
+  it("redacts credentials from the message, the stack and the url", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.c2lnbmF0dXJl";
+    await request(createTestApp())
+      .post("/api/client-errors")
+      .send({
+        kind: "api",
+        message: "GET http://127.0.0.1:9010/api/x/logs/stream?ticket=abc123&tail=5 failed",
+        stack: `Error: Authorization: Bearer ${jwt}\n  at fetch (/app?token=s3cret)`,
+        url: "/containers?access_token=zzz",
+      });
+    const logged = String(error.mock.calls[0][0]);
+    expect(logged).not.toMatch(/abc123|s3cret|zzz|eyJhbGci/);
+    expect(logged).toContain("ticket=[redacted]&tail=5");
+    expect(logged).toContain("Bearer [redacted]");
+  });
 });

@@ -12,9 +12,15 @@ const clientErrorSchema = z.object({
   url: z.string().max(500).optional(),
 });
 
+// Credentials never reach the log: stream tickets and tokens in URLs, bearer tokens and JWTs.
+const redact = (value: string) =>
+  value
+    .replace(/([?&](?:ticket|token|access_token|auth|key|password|secret)=)[^&\s#"']+/gi, "$1[redacted]")
+    .replace(/\bBearer\s+[\w.~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[redacted-jwt]");
 // Control characters out, so a report cannot forge extra log lines; the stack keeps its own newlines.
-const oneLine = (value: string) => value.replace(/\p{Cc}/gu, " ");
-const keepNewlines = (value: string) => value.replace(/(?!\n)\p{Cc}/gu, " ");
+const oneLine = (value: string) => redact(value).replace(/\p{Cc}/gu, " ");
+const keepNewlines = (value: string) => redact(value).replace(/(?!\n)\p{Cc}/gu, " ");
 
 /** Receives browser-side failures and writes them to the server log; `now` is injectable for tests. */
 export function createClientErrorsRouter(now: () => number = Date.now) {

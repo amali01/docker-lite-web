@@ -52,4 +52,14 @@ describe("requestLog", () => {
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
+
+  it("caps a burst at 60 lines a minute with one suppression notice", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = createTestApp(0);
+    for (let i = 0; i < 65; i += 1) await request(app).get("/api/boom");
+    expect(error).toHaveBeenCalledTimes(60);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("suppressing"));
+  });
 });

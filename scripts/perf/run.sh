@@ -10,8 +10,9 @@
 #   pnpm perf:measure                  # default counts 0 10 30
 #   PERF_COUNTS="0 50" pnpm perf:measure
 #
-# Only containers this script creates (perf-*) are touched; everything it
-# starts is stopped and removed on exit, even on failure. Takes ~2 minutes.
+# Only containers this run creates are removed (tracked by id), and everything
+# it starts is stopped on exit, even on failure. Linux only (/proc, GNU date).
+# Takes ~2 minutes.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,22 +25,27 @@ IMAGE="busybox:1.37.0-musl"
 WORK="$(mktemp -d /tmp/dl-perf.XXXXXX)"
 SOCK="$WORK/docker.sock"
 SERVER_PID="" PROXY_PID=""
+CREATED=()   # ids of the containers this run started; the only ones cleanup removes
 
 cleanup() {
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
   [ -n "$PROXY_PID" ] && kill "$PROXY_PID" 2>/dev/null || true
-  local ids
-  ids="$(docker ps -aq --filter "name=^perf-")"
-  [ -n "$ids" ] && docker rm -f $ids > /dev/null
+  [ "${#CREATED[@]}" -gt 0 ] && docker rm -f "${CREATED[@]}" > /dev/null
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
 command -v docker > /dev/null || { echo "docker not found" >&2; exit 1; }
 if [ -n "$(docker ps -aq --filter "name=^perf-")" ]; then
-  echo "containers named perf-* already exist; remove them first (this script deletes perf-* on exit)" >&2
+  echo "containers named perf-* already exist; remove them first so the names are free" >&2
   exit 1
 fi
+# The proxy and the docker CLI must reach the same daemon: use the CLI's endpoint.
+DOCKER_ENDPOINT="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+case "$DOCKER_ENDPOINT" in
+  unix://*) DOCKER_SOCKET="${DOCKER_ENDPOINT#unix://}" ;;
+  *) echo "unsupported Docker endpoint '$DOCKER_ENDPOINT' (needs a local unix socket)" >&2; exit 1 ;;
+esac
 docker image inspect "$IMAGE" > /dev/null 2>&1 || docker pull -q "$IMAGE" > /dev/null
 mkdir -p "$OUT_DIR"
 
@@ -51,7 +57,7 @@ ESBUILD="$(find "$REPO_ROOT/node_modules/.pnpm" -path '*esbuild@*/node_modules/e
   --external:bufferutil --external:utf-8-validate)
 
 touch "$WORK/docker.log"
-node "$PERF_DIR/docker-proxy.mjs" "$SOCK" "$WORK/docker.log" > "$WORK/proxy.out" 2>&1 &
+node "$PERF_DIR/docker-proxy.mjs" "$SOCK" "$WORK/docker.log" "$DOCKER_SOCKET" > "$WORK/proxy.out" 2>&1 &
 PROXY_PID=$!
 until grep -q ready "$WORK/proxy.out" 2>/dev/null; do
   kill -0 "$PROXY_PID" 2>/dev/null || { cat "$WORK/proxy.out" >&2; exit 1; }
@@ -74,14 +80,14 @@ IDLE_RSS_MB=$(( $(awk '/VmRSS/{print $2}' "/proc/$SERVER_PID/status") / 1024 ))
 
 : > "$WORK/runs.jsonl"
 for count in $COUNTS; do
-  have=$(docker ps -q --filter "name=^perf-" | wc -l)
+  have=${#CREATED[@]}
   if [ "$count" -lt "$have" ]; then
     echo "PERF_COUNTS must be ascending" >&2
     exit 1
   fi
   echo "==> Measuring with $count running containers"
   for i in $(seq $((have + 1)) "$count"); do
-    docker run -d --name "perf-$i" "$IMAGE" sleep 3600 > /dev/null
+    CREATED+=("$(docker run -d --name "perf-$i" "$IMAGE" sleep 3600)")
   done
   sleep 2
   node "$PERF_DIR/bench.mjs" "http://127.0.0.1:$PORT" "$WORK/docker.log" "$count" >> "$WORK/runs.jsonl"

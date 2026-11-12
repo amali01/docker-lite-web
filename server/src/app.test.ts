@@ -704,6 +704,20 @@ describe("state-changing origin gate", () => {
     return `Bearer ${response.body.token as string}`;
   }
 
+  it("never writes a request rejected at the origin gates to the request log", async () => {
+    const app = await setup();
+    const logged = [vi.spyOn(console, "error").mockImplementation(() => {}), vi.spyOn(console, "warn").mockImplementation(() => {})];
+
+    for (let i = 0; i < 3; i += 1) {
+      await request(app).get("/api/health").set("Origin", "https://evil.example.com");
+      await request(app).post("/api/shutdown").set("Origin", "https://evil.example.com");
+    }
+
+    const lines = logged.flatMap((spy) => spy.mock.calls.map(([line]) => String(line)));
+    expect(lines.filter((line) => line.startsWith("[server-error]") || line.startsWith("[slow-request]"))).toEqual([]);
+    logged.forEach((spy) => spy.mockRestore());
+  });
+
   it("rejects a simple cross-origin POST that CORS never preflights", async () => {
     const app = await setup();
 

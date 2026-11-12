@@ -18,6 +18,9 @@ try {
 }
 
 const log = fs.createWriteStream(logPath, { flags: "a" });
+// shortcut: request lines are matched per chunk, so one split across two chunks is missed and
+// body text shaped like a request line would count. Fine for the small GETs the harness sends;
+// parse the HTTP stream if exact counts for large or fragmented requests ever matter.
 const requestLine = /(?:^|\r\n)(GET|POST|PUT|DELETE|HEAD) (\S+) HTTP\/1\.[01]/g;
 
 net
