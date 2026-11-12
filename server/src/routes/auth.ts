@@ -24,6 +24,7 @@ const LOGIN_THROTTLE_MAX_KEYS = 1_000;
 
 interface LoginAttempts {
   failures: number;
+  pending: number;
   resetAt: number;
 }
 
@@ -38,37 +39,65 @@ interface LoginAttempts {
  * than one instance behind a load balancer. The size cap below is a crude
  * guard against an attacker growing the map by rotating source IPs.
  */
-function createLoginThrottle(now: () => number = Date.now) {
+export function createLoginThrottle(now: () => number = Date.now) {
   const attempts = new Map<string, LoginAttempts>();
 
   return {
     retryAfterSeconds(key: string): number | null {
       const entry = attempts.get(key);
 
-      if (!entry || entry.resetAt <= now()) {
-        attempts.delete(key);
+      if (!entry) {
         return null;
       }
 
-      return entry.failures >= LOGIN_MAX_FAILURES ? Math.ceil((entry.resetAt - now()) / 1000) : null;
-    },
-    recordFailure(key: string): void {
-      const existing = attempts.get(key);
-      const entry = existing && existing.resetAt > now() ? existing : { failures: 0, resetAt: now() + LOGIN_WINDOW_MS };
-
-      entry.failures += 1;
-      attempts.set(key, entry);
-
-      if (attempts.size > LOGIN_THROTTLE_MAX_KEYS) {
-        for (const [candidate, value] of attempts) {
-          if (value.resetAt <= now()) {
-            attempts.delete(candidate);
-          }
+      if (entry.resetAt <= now()) {
+        if (entry.pending === 0) {
+          attempts.delete(key);
+          return null;
         }
+        // Sign-ins still in flight carry into a fresh window and keep counting against it.
+        entry.failures = 0;
+        entry.resetAt = now() + LOGIN_WINDOW_MS;
       }
+
+      return entry.failures + entry.pending >= LOGIN_MAX_FAILURES ? Math.ceil((entry.resetAt - now()) / 1000) : null;
     },
-    reset(key: string): void {
-      attempts.delete(key);
+    /** Null when every tracked slot has a sign-in in flight: the caller refuses rather than grow the map. */
+    reserve(key: string): LoginAttempts | null {
+      const existing = attempts.get(key);
+
+      if (existing) {
+        // Renew an expired window in place so in-flight reservations still land on this entry.
+        if (existing.resetAt <= now()) {
+          existing.failures = 0;
+          existing.resetAt = now() + LOGIN_WINDOW_MS;
+        }
+        existing.pending += 1;
+        return existing;
+      }
+
+      if (attempts.size >= LOGIN_THROTTLE_MAX_KEYS) {
+        // Make room from idle entries only: expired ones first, then the oldest (Map keeps insertion order).
+        for (const [candidate, value] of attempts) {
+          if (value.pending === 0 && value.resetAt <= now()) attempts.delete(candidate);
+        }
+        for (const [candidate, value] of attempts) {
+          if (attempts.size < LOGIN_THROTTLE_MAX_KEYS) break;
+          if (value.pending === 0) attempts.delete(candidate);
+        }
+        if (attempts.size >= LOGIN_THROTTLE_MAX_KEYS) return null;
+      }
+
+      const entry = { failures: 0, pending: 1, resetAt: now() + LOGIN_WINDOW_MS };
+      attempts.set(key, entry);
+      return entry;
+    },
+    finish(key: string, entry: LoginAttempts, result: "failure" | "success" | "cancel"): void {
+      if (attempts.get(key) !== entry) return;
+      entry.pending -= 1;
+      if (result === "failure") entry.failures += 1;
+      if (result === "success") entry.failures = 0;
+      if (entry.pending === 0 && entry.failures === 0) attempts.delete(key);
     },
   };
 }
@@ -86,8 +115,9 @@ export function createAuthRouter(auth: DockLiteAuth) {
   });
 
   router.post("/login", async (request, response, next) => {
+    const clientKey = request.ip ?? request.socket.remoteAddress ?? "unknown";
+    let reservation: LoginAttempts | null = null;
     try {
-      const clientKey = request.ip ?? request.socket.remoteAddress ?? "unknown";
       const retryAfter = loginThrottle.retryAfterSeconds(clientKey);
 
       if (retryAfter !== null) {
@@ -100,6 +130,13 @@ export function createAuthRouter(auth: DockLiteAuth) {
         return;
       }
 
+      reservation = loginThrottle.reserve(clientKey);
+      if (!reservation) {
+        response.status(429).set("Retry-After", "1").json({
+          error: { code: "too_many_login_attempts", message: "Too many sign-in attempts right now. Try again in a moment." },
+        });
+        return;
+      }
       const resolved = await auth.resolveExpressRequest(request);
       const payload = loginSchema.parse(request.body);
 
@@ -107,7 +144,8 @@ export function createAuthRouter(auth: DockLiteAuth) {
         payload.username !== resolved.config.adminUsername ||
         !(await verifyPassword(resolved.config.adminPasswordHash, payload.password))
       ) {
-        loginThrottle.recordFailure(clientKey);
+        loginThrottle.finish(clientKey, reservation, "failure");
+        reservation = null;
         response.status(401).json({
           error: {
             code: "invalid_credentials",
@@ -117,9 +155,11 @@ export function createAuthRouter(auth: DockLiteAuth) {
         return;
       }
 
-      loginThrottle.reset(clientKey);
+      loginThrottle.finish(clientKey, reservation, "success");
+      reservation = null;
       response.json(auth.issueAuthResponse(resolved.config));
     } catch (error) {
+      if (reservation) loginThrottle.finish(clientKey, reservation, "cancel");
       next(error);
     }
   });
