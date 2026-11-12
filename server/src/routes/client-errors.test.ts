@@ -81,4 +81,19 @@ describe("POST /api/client-errors", () => {
     expect(logged).toContain("/logs/stream?[query removed] failed");
     expect(logged).toContain("Bearer [redacted]");
   });
+
+  it("removes a query even when it contains ')' and keeps a stack frame's line and column", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await request(createTestApp())
+      .post("/api/client-errors")
+      .send({
+        kind: "error",
+        message: "failed https://example.test/a?x=)&token=secret now",
+        stack: "Error: x\n  at f (http://localhost/assets/app.js?v=42:12:34)",
+      });
+    const logged = String(error.mock.calls[0][0]);
+    expect(logged).not.toContain("secret");
+    expect(logged).toContain("/a?[query removed] now");
+    expect(logged).toContain("app.js?[query removed]:12:34)");
+  });
 });

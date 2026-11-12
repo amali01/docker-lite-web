@@ -16,7 +16,9 @@ const clientErrorSchema = z.object({
 // could be dodged with percent-encoding), as do bearer tokens and JWT-shaped strings.
 const redact = (value: string) =>
   value
-    .replace(/\?[^\s#"'`)<>]*/g, "?[query removed]")
+    // Everything up to whitespace or a quote is query (")" is legal in one); a stack frame's
+    // trailing ":line:col" and ")" are put back so the location survives.
+    .replace(/\?[^\s"'`<>]*/g, (query) => `?[query removed]${/(?::\d+:\d+)?\)?$/.exec(query)?.[0] ?? ""}`)
     .replace(/\bBearer\s+[\w.~+/=-]+/gi, "Bearer [redacted]")
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[redacted-jwt]");
 // Control characters out, so a report cannot forge extra log lines; the stack keeps its own newlines.
