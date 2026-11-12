@@ -1007,23 +1007,20 @@ export async function createDockerBackend(
    * (M8 in CODE-AUDIT.md), so concurrent and closely-spaced callers share a
    * single result instead.
    *
-   * ponytail: fixed-TTL shared cache, not a streaming subscription. Ceiling —
-   * rows can be up to STATS_CACHE_TTL_MS stale, and one fan-out per TTL still
-   * costs one blocking call per running container; the TTL sits just under the
-   * UI's 10s poll so a lone tab still sees fresh numbers every poll. Upgrade
-   * path if that is still too much: one long-lived `stats({ stream: true })`
-   * subscription per container feeding this same map.
+   * ponytail: stale-while-revalidate over a fixed TTL, not a streaming
+   * subscription. Once a map exists it is always returned at once; past
+   * STATS_CACHE_TTL_MS one background fan-out refreshes it, so a poll never
+   * waits ~2s on the daemon (only the very first call does). Ceiling — values
+   * can be one refresh old, and a container that just started shows no stats
+   * until the next refresh lands. Upgrade path: one long-lived
+   * `stats({ stream: true })` subscription per container feeding this same map.
    */
   const STATS_CACHE_TTL_MS = 8_000;
   let cachedStats = new Map<string, ContainerStatsRow>();
   let cachedStatsAt = 0;
   let inFlightStats: Promise<Map<string, ContainerStatsRow>> | null = null;
 
-  async function getCachedStatsMap(runningContainers: Array<{ Id: string }>) {
-    if (Date.now() - cachedStatsAt < STATS_CACHE_TTL_MS) {
-      return cachedStats;
-    }
-
+  function refreshStatsMap(runningContainers: Array<{ Id: string }>) {
     inFlightStats ??= getStatsMap(runningContainers, docker)
       .then((stats) => {
         cachedStats = stats;
@@ -1033,8 +1030,65 @@ export async function createDockerBackend(
       .finally(() => {
         inFlightStats = null;
       });
+    return inFlightStats;
+  }
 
-    return await inFlightStats;
+  async function getCachedStatsMap(runningContainers: Array<{ Id: string }>) {
+    if (cachedStatsAt === 0) {
+      return await refreshStatsMap(runningContainers);
+    }
+    if (Date.now() - cachedStatsAt >= STATS_CACHE_TTL_MS && !inFlightStats) {
+      refreshStatsMap(runningContainers).catch((error: unknown) => {
+        console.error("Background container stats refresh failed; keeping previous values:", error);
+      });
+    }
+    return cachedStats;
+  }
+
+  /**
+   * Same idea per container, for the detail and Stats-tab endpoints: the last
+   * snapshot is served at once with the time it was really sampled, and
+   * refreshed in the background once it is older than the TTL.
+   * shortcut: entries are tiny and only evicted when the daemon answers 404 for
+   * that container, so a never-polled-again container keeps one entry until restart.
+   */
+  type StatsSnapshotEntry = { stats: DockerStatsSnapshot; sampledAt: number };
+  const statsSnapshots = new Map<string, StatsSnapshotEntry>();
+  const inFlightSnapshots = new Map<string, Promise<StatsSnapshotEntry>>();
+
+  function refreshStatsSnapshot(id: string) {
+    let inFlight = inFlightSnapshots.get(id);
+    if (!inFlight) {
+      inFlight = docker
+        .getContainer(id)
+        .stats({ stream: false })
+        .then((raw) => {
+          const entry: StatsSnapshotEntry = { stats: raw as DockerStatsSnapshot, sampledAt: Date.now() };
+          statsSnapshots.set(id, entry);
+          return entry;
+        })
+        .finally(() => {
+          inFlightSnapshots.delete(id);
+        });
+      inFlightSnapshots.set(id, inFlight);
+    }
+    return inFlight;
+  }
+
+  async function getStatsSnapshot(id: string) {
+    const entry = statsSnapshots.get(id);
+    if (!entry) {
+      return await refreshStatsSnapshot(id);
+    }
+    if (Date.now() - entry.sampledAt >= STATS_CACHE_TTL_MS && !inFlightSnapshots.has(id)) {
+      refreshStatsSnapshot(id).catch((error: unknown) => {
+        if ((error as { statusCode?: number } | null)?.statusCode === 404) {
+          statsSnapshots.delete(id);
+        }
+        console.error(`Background stats refresh for ${id} failed; keeping previous sample:`, error);
+      });
+    }
+    return entry;
   }
 
   async function pullImageReference(reference: string) {
@@ -1203,7 +1257,10 @@ export async function createDockerBackend(
       try {
         const container = docker.getContainer(id);
         const details = (await container.inspect()) as DockerInspectInfo;
-        const stats = (await container.stats({ stream: false })) as DockerStatsSnapshot;
+        // A stopped container's stats call is instant and must not show a stale running sample.
+        const { stats } = details.State?.Status === "running"
+          ? await getStatsSnapshot(id)
+          : { stats: (await container.stats({ stream: false })) as DockerStatsSnapshot };
         return buildContainerDetailsFromInspect(details, stats);
       } catch (error) {
         throw createContainerNotFoundError(error);
@@ -1220,12 +1277,11 @@ export async function createDockerBackend(
     },
     async getContainerStats(id) {
       try {
-        const container = docker.getContainer(id);
-        const stats = (await container.stats({ stream: false })) as DockerStatsSnapshot;
+        const { stats, sampledAt } = await getStatsSnapshot(id);
         const summary = summarizeStats(stats);
         return [
           {
-            sampledAt: new Date().toISOString(),
+            sampledAt: new Date(sampledAt).toISOString(),
             cpuPercent: summary.cpuPercent,
             memoryUsageBytes: summary.memoryUsageBytes,
             memoryLimitBytes: summary.memoryLimitBytes,

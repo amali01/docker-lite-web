@@ -79,6 +79,9 @@ const engine = vi.hoisted(() => {
     createdOptions: [] as Array<Record<string, unknown>>,
     calls: [] as string[],
     statsCalls: [] as string[],
+    statsMemory: 1024 * 1024,
+    statsFailure: false,
+    statsGate: null as Promise<void> | null,
     failures: { pull: false, create: false, start: false },
     nextId: 0,
     reset() {
@@ -90,6 +93,9 @@ const engine = vi.hoisted(() => {
       this.createdOptions = [];
       this.calls = [];
       this.statsCalls = [];
+      this.statsMemory = 1024 * 1024;
+      this.statsFailure = false;
+      this.statsGate = null;
       this.failures = { pull: false, create: false, start: false };
       this.nextId = 0;
     },
@@ -156,10 +162,17 @@ vi.mock("dockerode", () => {
 
     async stats() {
       engine.statsCalls.push(this.id);
+      const memory = engine.statsMemory;
+      if (engine.statsGate) {
+        await engine.statsGate;
+      }
+      if (engine.statsFailure) {
+        throw new Error("stats unavailable");
+      }
       return {
         cpu_stats: { cpu_usage: { total_usage: 200 }, system_cpu_usage: 2000, online_cpus: 2 },
         precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1000 },
-        memory_stats: { usage: 1024 * 1024, limit: 4 * 1024 * 1024, stats: { cache: 0 } },
+        memory_stats: { usage: memory, limit: 4 * 1024 * 1024, stats: { cache: 0 } },
         networks: { eth0: { rx_bytes: 1024, tx_bytes: 2048 } },
       };
     }
@@ -813,6 +826,107 @@ describe("listContainers stats fan-out (M8)", () => {
 
     expect(stopped[0].cpuPercent).toBeNull();
     expect(stopped[0].memUsage).toBeNull();
+  });
+
+  it("first-ever list still awaits the fan-out and returns stats", async () => {
+    listedRunningContainers(1);
+    let release = () => {};
+    engine.statsGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    let settled = false;
+    const pending = backend.listContainers().then((rows) => {
+      settled = true;
+      return rows;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(settled).toBe(false);
+
+    release();
+    const rows = await pending;
+    expect(rows[0].cpuPercent).not.toBeNull();
+  });
+
+  it("serves an expired cache at once and refreshes in the background, once", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-01T00:00:00Z"));
+    listedRunningContainers(1);
+    const backend = await createDockerBackend({}, "tcp://test");
+    const first = await backend.listContainers();
+
+    vi.setSystemTime(new Date("2024-01-01T00:00:20Z"));
+    engine.statsMemory = 3 * 1024 * 1024;
+    let release = () => {};
+    engine.statsGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const stale = await backend.listContainers();
+    await backend.listContainers();
+    expect(stale[0].memUsage).toBe(first[0].memUsage);
+    expect(engine.statsCalls).toHaveLength(2);
+
+    release();
+    await vi.advanceTimersByTimeAsync(1);
+    const fresh = await backend.listContainers();
+    expect(fresh[0].memUsage).not.toBe(first[0].memUsage);
+  });
+
+  it("keeps old values and raises no unhandled rejection when a background refresh fails", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-01T00:00:00Z"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const backend = await createDockerBackend({}, "tcp://test");
+      const firstSnapshot = await backend.getContainerStats("c1");
+
+      vi.setSystemTime(new Date("2024-01-01T00:00:20Z"));
+      engine.statsFailure = true;
+      const staleSnapshot = await backend.getContainerStats("c1");
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(staleSnapshot).toEqual(firstSnapshot);
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(errors).toHaveBeenCalledTimes(1);
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      errors.mockRestore();
+    }
+  });
+});
+
+describe("per-container stats cache", () => {
+  it("answers twice inside the TTL from one daemon call with the same sampledAt, then refreshes in the background", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-01T00:00:00Z"));
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    const [first] = await backend.getContainerStats("c1");
+    vi.setSystemTime(new Date("2024-01-01T00:00:05Z"));
+    const [second] = await backend.getContainerStats("c1");
+    expect(engine.statsCalls).toHaveLength(1);
+    expect(second.sampledAt).toBe(first.sampledAt);
+
+    vi.setSystemTime(new Date("2024-01-01T00:00:20Z"));
+    engine.statsMemory = 3 * 1024 * 1024;
+    const [stale] = await backend.getContainerStats("c1");
+    expect(stale).toEqual(first);
+    expect(engine.statsCalls).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const [fresh] = await backend.getContainerStats("c1");
+    expect(fresh.sampledAt).toBe("2024-01-01T00:00:20.000Z");
+    expect(fresh.memoryUsageBytes).toBe(3 * 1024 * 1024);
+    expect(engine.statsCalls).toHaveLength(2);
+  });
+
+  it("getContainerDetails for a missing container still throws not found", async () => {
+    const backend = await createDockerBackend({}, "tcp://test");
+    await expect(backend.getContainerDetails("ghost")).rejects.toMatchObject({ status: 404, code: "not_found" });
   });
 });
 
