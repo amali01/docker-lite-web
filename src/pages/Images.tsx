@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Boxes, ChevronDown, ChevronRight, Copy, Download, Image as ImageIcon, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import { useTableSelection } from "@/hooks/use-table-selection";
-import { useImages, usePullImage, useRemoveImage } from "@/hooks/use-images";
+import { useImages, usePullImage, useRemoveImage, imagesQueryKey } from "@/hooks/use-images";
+import { removeImage } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ImageSummary } from "@/lib/api/types";
@@ -40,6 +42,7 @@ export default function Images() {
   const [pullDialogOpen, setPullDialogOpen] = useState(false);
 
   const imagesQuery = useImages();
+  const queryClient = useQueryClient();
   const pullMutation = usePullImage();
   const removeMutation = useRemoveImage();
   const { confirm, confirmationDialog } = useConfirmDestructive();
@@ -109,11 +112,11 @@ export default function Images() {
   };
 
   const removeImages = (items: ImageSummary[], project?: string) =>
-    runBulkAction(items, (image) => removeMutation.mutateAsync(image.id), {
+    runBulkAction(items, (image) => removeImage(image.id), {
       verb: "Removed",
       noun: "image",
       ...(project ? { context: project } : {}),
-    });
+    }).finally(() => queryClient.invalidateQueries({ queryKey: imagesQueryKey })); // one refetch per batch, not per item
 
   const handleBulkAction = async () => {
     if (selectedImages.length === 0) return;

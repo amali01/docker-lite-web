@@ -207,6 +207,23 @@ describe("Containers Page", () => {
     });
   });
 
+  it("refreshes the container list once for a bulk action, not once per container", async () => {
+    renderWithProviders(<Containers />);
+    await screen.findByText("nginx-proxy");
+    const listFetches = () =>
+      fetchMock.mock.calls.filter(([input, init]) => String(input).endsWith("/api/containers") && (init?.method ?? "GET") === "GET").length;
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select container nginx-proxy" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select container sportseventhub-redis" }));
+    const before = listFetches();
+
+    fireEvent.click(screen.getByTitle("Stop selected containers"));
+
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalledWith(expect.stringContaining("Stopped 2 containers")));
+    // Per-item invalidation would already have refetched twice by the time the batch reports.
+    expect(listFetches()).toBeLessThanOrEqual(before + 1);
+    await waitFor(() => expect(listFetches()).toBe(before + 1));
+  });
+
   it("attempts every selected container when one bulk item fails and reports the partial outcome", async () => {
     failingContainerIds.add("ctr-1");
 

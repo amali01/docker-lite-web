@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Boxes, ChevronDown, ChevronRight, HardDrive, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import { useTableSelection } from "@/hooks/use-table-selection";
-import { useCreateVolume, useRemoveVolume, useVolumes } from "@/hooks/use-volumes";
+import { useCreateVolume, useRemoveVolume, useVolumes, dropVolumeFromCache, volumesQueryKey } from "@/hooks/use-volumes";
+import { removeVolume } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { VolumeSummary } from "@/lib/api/types";
 import { inferComposeProjectFromName, useResourceGroups } from "@/lib/resource-groups";
@@ -21,6 +23,7 @@ export default function Volumes() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
 
   const volumesQuery = useVolumes();
+  const queryClient = useQueryClient();
   const createMutation = useCreateVolume();
   const removeMutation = useRemoveVolume();
   const { confirm, confirmationDialog } = useConfirmDestructive();
@@ -86,11 +89,14 @@ export default function Volumes() {
   };
 
   const removeVolumes = (items: VolumeSummary[], project?: string) =>
-    runBulkAction(items, (volume) => removeMutation.mutateAsync(volume.name), {
+    runBulkAction(items, async (volume) => {
+        await removeVolume(volume.name);
+        dropVolumeFromCache(queryClient, volume.name);
+      }, {
       verb: "Removed",
       noun: "volume",
       ...(project ? { context: project } : {}),
-    });
+    }).finally(() => queryClient.invalidateQueries({ queryKey: volumesQueryKey })); // one refetch per batch, not per item
 
   const handleBulkAction = async () => {
     if (selectedVolumes.length === 0) return;

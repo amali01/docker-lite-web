@@ -139,4 +139,26 @@ describe("Volumes page", () => {
     });
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringContaining("volume is in use by container nginx-proxy"));
   });
+
+  it("drops each removed volume from the list as it goes, before the batch's single refetch lands", async () => {
+    failingVolumes.set("postgres-data", "volume is in use by container nginx-proxy");
+    const serveList = fetchMock.getMockImplementation();
+    let listLoads = 0;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const isListLoad = String(input).endsWith("/api/volumes") && (init?.method ?? "GET") === "GET";
+      // Hold every refetch after the first load, so only the cache update can change the rows.
+      if (isListLoad && (listLoads += 1) > 1) return new Promise<Response>(() => {});
+      return serveList?.(input, init);
+    });
+
+    renderWithProviders(<Volumes />);
+    await screen.findByText("cache-data");
+    fireEvent.click(screen.getByLabelText("Select all"));
+    fireEvent.click(screen.getByTitle("Delete selected"));
+    await acceptConfirmation("Delete 2 volumes");
+
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringContaining("1 of 2 volumes")));
+    expect(screen.queryByText("cache-data")).not.toBeInTheDocument();
+    expect(screen.getByText("postgres-data")).toBeInTheDocument();
+  });
 });

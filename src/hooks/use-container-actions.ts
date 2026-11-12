@@ -1,13 +1,16 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { destructiveActionLabel, type DestructiveConfirmation } from "@/components/ConfirmDestructiveDialog";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import {
+  invalidateContainerQueries,
   useRebuildContainer,
   useRemoveContainer,
   useRestartContainer,
   useStartContainer,
   useStopContainer,
 } from "@/hooks/use-containers";
+import { rebuildContainer, removeContainer, restartContainer, startContainer, stopContainer } from "@/lib/api/resources";
 import { ContainerSummary } from "@/lib/api/types";
 import { pluralize, runBulkAction, type BulkActionOutcome } from "@/lib/bulk-action";
 
@@ -28,6 +31,15 @@ const PAST_TENSE: Record<ContainerAction, string> = {
  * train people to click through the two below that genuinely destroy something.
  */
 const NEEDS_CONFIRMATION: ContainerAction[] = ["remove", "rebuild"];
+
+/** The raw calls, for bulk runs that refresh once at the end instead of after every item. */
+const CONTAINER_API: Record<ContainerAction, (id: string) => Promise<unknown>> = {
+  start: startContainer,
+  stop: stopContainer,
+  restart: restartContainer,
+  rebuild: rebuildContainer,
+  remove: removeContainer,
+};
 
 /** Lost-on-removal wording, kept identical wherever a container is destroyed. */
 const writableLayerWarning = (count: number) =>
@@ -81,6 +93,7 @@ function describeContainerRebuild(container: ContainerSummary): DestructiveConfi
  */
 export function useContainerActions() {
   const { confirm, confirmationDialog } = useConfirmDestructive();
+  const queryClient = useQueryClient();
   const startMutation = useStartContainer();
   const stopMutation = useStopContainer();
   const restartMutation = useRestartContainer();
@@ -136,11 +149,11 @@ export function useContainerActions() {
       return null;
     }
 
-    return runBulkAction(containers, (container) => mutate(action, container.id), {
+    return runBulkAction(containers, (container) => CONTAINER_API[action](container.id), {
       verb: PAST_TENSE[action],
       noun: "container",
       ...(context ? { context } : {}),
-    });
+    }).finally(() => invalidateContainerQueries(queryClient));
   };
 
   return { runAction, runBulk, confirm, confirmationDialog };

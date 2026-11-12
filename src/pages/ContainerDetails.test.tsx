@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { toast } from "sonner";
@@ -131,13 +132,16 @@ describe("ContainerDetails route", () => {
   });
 
   function renderDetailsRoute() {
+    // The container hooks are mocked, but the shared actions hook still needs a client for bulk refreshes.
     render(
-      <MemoryRouter initialEntries={["/containers/container-123"]}>
-        <Routes>
-          <Route path="/containers" element={<div>Containers list route reached</div>} />
-          <Route path="/containers/:containerId" element={<ContainerDetails />} />
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/containers/container-123"]}>
+          <Routes>
+            <Route path="/containers" element={<div>Containers list route reached</div>} />
+            <Route path="/containers/:containerId" element={<ContainerDetails />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
   }
 

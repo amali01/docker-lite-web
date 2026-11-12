@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Boxes, ChevronDown, ChevronRight, Network, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import { useTableSelection } from "@/hooks/use-table-selection";
-import { useCreateNetwork, useNetworks, useRemoveNetwork } from "@/hooks/use-networks";
+import { useCreateNetwork, useNetworks, useRemoveNetwork, networksQueryKey } from "@/hooks/use-networks";
+import { removeNetwork } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { NetworkSummary } from "@/lib/api/types";
 import { inferComposeProjectFromName, useResourceGroups } from "@/lib/resource-groups";
@@ -24,6 +26,7 @@ export default function Networks() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
 
   const networksQuery = useNetworks();
+  const queryClient = useQueryClient();
   const createMutation = useCreateNetwork();
   const removeMutation = useRemoveNetwork();
   const { confirm, confirmationDialog } = useConfirmDestructive();
@@ -94,11 +97,11 @@ export default function Networks() {
   const removable = (items: NetworkSummary[]) => items.filter((network) => !defaultNetworks.includes(network.name));
 
   const removeNetworks = (items: NetworkSummary[], project?: string) =>
-    runBulkAction(removable(items), (network) => removeMutation.mutateAsync(network.id), {
+    runBulkAction(removable(items), (network) => removeNetwork(network.id), {
       verb: "Removed",
       noun: "network",
       ...(project ? { context: project } : {}),
-    });
+    }).finally(() => queryClient.invalidateQueries({ queryKey: networksQueryKey })); // one refetch per batch, not per item
 
   const handleBulkAction = async () => {
     const targets = removable(selectedNetworks);

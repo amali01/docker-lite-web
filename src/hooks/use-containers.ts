@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { ContainerStatsSample } from "@/lib/api/types";
 import {
   getContainerDetails,
@@ -121,20 +121,25 @@ export function useRunContainer() {
   });
 }
 
+/**
+ * Everything a container action can change. The detail and inspect keys are
+ * there because without them the detail page keeps reporting the state from
+ * before the action, even when the action was fired from the list.
+ */
+export function invalidateContainerQueries(queryClient: QueryClient) {
+  return Promise.all(
+    [containersQueryKey, engineQueryKey, containerDetailsQueryKey, containerInspectQueryKey].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  );
+}
+
 function createContainerMutation(mutationFn: (id: string) => Promise<unknown>) {
   return function useContainerMutation() {
     const queryClient = useQueryClient();
     return useMutation({
       mutationFn,
-      onSuccess: async () => {
-        await queryClient.invalidateQueries({ queryKey: containersQueryKey });
-        await queryClient.invalidateQueries({ queryKey: engineQueryKey });
-        // An action changes the container's own state too. Without these the
-        // detail page keeps reporting the state from before the action, even
-        // when the action was fired from the list.
-        await queryClient.invalidateQueries({ queryKey: containerDetailsQueryKey });
-        await queryClient.invalidateQueries({ queryKey: containerInspectQueryKey });
-      },
+      onSuccess: () => invalidateContainerQueries(queryClient),
     });
   };
 }
@@ -144,15 +149,7 @@ function createComposeProjectMutation(mutationFn: (project: string) => Promise<v
     const queryClient = useQueryClient();
     return useMutation({
       mutationFn,
-      onSuccess: async () => {
-        await queryClient.invalidateQueries({ queryKey: containersQueryKey });
-        await queryClient.invalidateQueries({ queryKey: engineQueryKey });
-        // An action changes the container's own state too. Without these the
-        // detail page keeps reporting the state from before the action, even
-        // when the action was fired from the list.
-        await queryClient.invalidateQueries({ queryKey: containerDetailsQueryKey });
-        await queryClient.invalidateQueries({ queryKey: containerInspectQueryKey });
-      },
+      onSuccess: () => invalidateContainerQueries(queryClient),
     });
   };
 }

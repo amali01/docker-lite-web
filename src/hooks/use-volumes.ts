@@ -1,4 +1,5 @@
 import { createVolume, listVolumes, removeVolume } from "@/lib/api/resources";
+import type { QueryClient } from "@tanstack/react-query";
 import { useInvalidatingMutation, useResourceList } from "@/hooks/resource-query";
 import type { VolumeSummary } from "@/lib/api/types";
 
@@ -12,11 +13,15 @@ export function useCreateVolume() {
   return useInvalidatingMutation(volumesQueryKey, createVolume);
 }
 
+/** Drop a removed volume from the cached list before the refetch settles. */
+export function dropVolumeFromCache(queryClient: QueryClient, volumeName: string) {
+  queryClient.setQueryData<VolumeSummary[]>(volumesQueryKey, (current = []) =>
+    current.filter((volume) => volume.name !== volumeName),
+  );
+}
+
 export function useRemoveVolume() {
-  // Optimistically drop the removed volume before the list refetch settles.
-  return useInvalidatingMutation(volumesQueryKey, removeVolume, (queryClient, _result, volumeName) => {
-    queryClient.setQueryData<VolumeSummary[]>(volumesQueryKey, (current = []) =>
-      current.filter((volume) => volume.name !== volumeName),
-    );
-  });
+  return useInvalidatingMutation(volumesQueryKey, removeVolume, (queryClient, _result, volumeName) =>
+    dropVolumeFromCache(queryClient, volumeName),
+  );
 }
