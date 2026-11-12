@@ -45,6 +45,31 @@ describe("api client auth behavior", () => {
     expect(window.localStorage.getItem("docklite.auth-token")).toBeNull();
   });
 
+  it("does not send this tab's token after another tab switches the shared backend URL", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true })));
+    setAuthRuntimeState({ token: "token-for-a" });
+    // Another tab saved a different backend: only the shared storage changes, not this tab's memory.
+    window.localStorage.setItem("docklite.api-base-url", "https://b.example");
+
+    await apiRequest("/api/engine", { auth: true });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("https://b.example/api/engine");
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+  });
+
+  it("keeps a token bound to the backend that issued it, even when it lands after a URL change", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ ok: true }))));
+    setApiBaseUrl("https://b.example");
+    // A sign-in reply from backend A arriving late, after the user switched to B.
+    setAuthRuntimeState({ token: "token-for-a", baseUrl: "http://127.0.0.1:9001/" });
+
+    await apiRequest("/api/engine", { auth: true });
+    await apiRequest("/api/engine", { baseUrl: "http://127.0.0.1:9001", auth: true });
+
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+    expect(fetchMock.mock.calls[1][1].headers).toHaveProperty("Authorization", "Bearer token-for-a");
+  });
+
   it("adds the bearer token to authenticated requests", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ authenticated: false })));
     setAuthRuntimeState({

@@ -2,14 +2,24 @@ import { ApiErrorResponse } from "./types";
 
 const LOCAL_STORAGE_KEY = "docklite.api-base-url";
 const AUTH_TOKEN_STORAGE_KEY = "docklite.auth-token";
+const AUTH_TOKEN_BASE_URL_STORAGE_KEY = "docklite.auth-token-base-url";
 const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:9001";
 
 type AuthRuntimeState = {
   token: string | null;
+  /** The backend that issued `token`; it is only ever sent back there. */
+  tokenBaseUrl: string | null;
 };
+
+const normalizeBaseUrl = (url: string) => url.trim().replace(/\/+$/, "") || DEFAULT_API_BASE_URL;
 
 const authRuntimeState: AuthRuntimeState = {
   token: typeof window === "undefined" ? null : window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY),
+  // A token stored before the binding existed belongs to whatever backend is configured now.
+  tokenBaseUrl:
+    typeof window === "undefined"
+      ? null
+      : window.localStorage.getItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY) ?? getApiBaseUrl(),
 };
 
 export class ApiClientError extends Error {
@@ -25,26 +35,30 @@ export class ApiClientError extends Error {
   }
 }
 
-export function setAuthRuntimeState(state: Partial<AuthRuntimeState>) {
+/**
+ * `baseUrl` is the backend that issued the token; pass the one captured when
+ * the sign-in request started, so a reply landing after the backend URL
+ * changed stays bound to the backend that sent it. Defaults to the current one.
+ */
+export function setAuthRuntimeState(state: { token?: string | null; baseUrl?: string }) {
   if (typeof state.token !== "undefined") {
     authRuntimeState.token = state.token;
+    authRuntimeState.tokenBaseUrl = state.token ? normalizeBaseUrl(state.baseUrl ?? getApiBaseUrl()) : null;
 
     if (typeof window !== "undefined") {
-      if (state.token) {
+      if (state.token && authRuntimeState.tokenBaseUrl) {
         window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, state.token);
+        window.localStorage.setItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY, authRuntimeState.tokenBaseUrl);
       } else {
         window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+        window.localStorage.removeItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY);
       }
     }
   }
 }
 
 export function resetAuthRuntimeState() {
-  authRuntimeState.token = null;
-
-  if (typeof window !== "undefined") {
-    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-  }
+  setAuthRuntimeState({ token: null });
 }
 
 export function getAuthToken() {
@@ -64,8 +78,7 @@ export function setApiBaseUrl(url: string) {
     return;
   }
 
-  const nextUrl = url.trim().replace(/\/+$/, "") || DEFAULT_API_BASE_URL;
-  if (nextUrl !== getApiBaseUrl().replace(/\/+$/, "")) {
+  if (normalizeBaseUrl(url) !== normalizeBaseUrl(getApiBaseUrl())) {
     resetAuthRuntimeState();
   }
 
@@ -94,7 +107,13 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
     Accept: "application/json",
     "Content-Type": "application/json",
     ...callerHeaders,
-    ...(includeAuth && authRuntimeState.token && (baseUrl ?? getApiBaseUrl()).replace(/\/+$/, "") === getApiBaseUrl().replace(/\/+$/, "") ? { Authorization: `Bearer ${authRuntimeState.token}` } : {}),
+    // Only to the backend that issued it: never to a URL being tested, nor to a
+    // backend another tab switched the shared base URL to.
+    ...(includeAuth &&
+    authRuntimeState.token &&
+    authRuntimeState.tokenBaseUrl === normalizeBaseUrl(baseUrl ?? getApiBaseUrl())
+      ? { Authorization: `Bearer ${authRuntimeState.token}` }
+      : {}),
   };
 
   const response = await fetch(`${baseUrl ?? getApiBaseUrl()}${path}`, {
