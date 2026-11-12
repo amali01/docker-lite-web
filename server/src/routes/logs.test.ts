@@ -6,7 +6,7 @@ import type { Request, Response } from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthConfigStore } from "../auth/config";
 import { DockLiteAuth } from "../auth/middleware";
-import type { DockerBackend } from "../types";
+import type { ContainerLogsChunk, DockerBackend } from "../types";
 import { createLogsRouter } from "./logs";
 
 function notImplemented(): never {
@@ -63,6 +63,7 @@ function createFakeResponse(): Response & { writableEnded: boolean } {
     setHeader: vi.fn(),
     flushHeaders: vi.fn(),
     write: vi.fn(),
+    destroy: vi.fn(),
     end: vi.fn(function end(this: { writableEnded: boolean }) {
       this.writableEnded = true;
     }),
@@ -151,5 +152,31 @@ describe("GET /containers/:id/logs/stream", () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
     expect(clearIntervalSpy).toHaveBeenCalledTimes(1);
     expect(response.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a client that stops reading instead of buffering its backlog without bound", async () => {
+    const unsubscribe = vi.fn();
+    const captured: { onChunk?: (chunk: ContainerLogsChunk) => void } = {};
+    const subscribeToContainerLogs = vi.fn(async (_id: string, handler: (chunk: ContainerLogsChunk) => void) => {
+      captured.onChunk = handler;
+      return unsubscribe;
+    });
+
+    const request = createFakeRequest();
+    const response = createFakeResponse();
+    const { handle, dir } = await getStreamHandler(createStubBackend({ subscribeToContainerLogs }));
+    dirsToClean.push(dir);
+    await handle(request, response, vi.fn());
+
+    Object.assign(response, { writableLength: 512 });
+    captured.onChunk?.({ containerId: "abc", lines: [] });
+    expect(unsubscribe).not.toHaveBeenCalled();
+
+    Object.assign(response, { writableLength: 2 * 1024 * 1024 });
+    captured.onChunk?.({ containerId: "abc", lines: [] });
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    // Destroyed, not ended: end() would wait to flush a backlog the peer never reads.
+    expect(response.destroy).toHaveBeenCalledTimes(1);
+    expect(response.end).not.toHaveBeenCalled();
   });
 });

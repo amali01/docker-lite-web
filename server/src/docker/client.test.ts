@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PassThrough } from "node:stream";
 import {
   createDockerBackend,
   createDockerBackendFromEnv,
@@ -65,7 +66,12 @@ const engine = vi.hoisted(() => {
     Created: number;
   };
 
+  function logStreamHolder(): { stream: import("node:stream").PassThrough | null } {
+    return { stream: null };
+  }
+
   return {
+    logStream: logStreamHolder(),
     containers: new Map<string, FakeInspect>(),
     listed: [] as ListedContainer[],
     images: new Map<string, { Id: string; RepoTags: string[]; Size: number; Created: string }>(),
@@ -76,6 +82,7 @@ const engine = vi.hoisted(() => {
     failures: { pull: false, create: false, start: false },
     nextId: 0,
     reset() {
+      this.logStream.stream = null;
       this.containers.clear();
       this.listed = [];
       this.images.clear();
@@ -140,6 +147,11 @@ vi.mock("dockerode", () => {
     async remove() {
       engine.calls.push(`remove:${this.record().Name}`);
       engine.containers.delete(this.id);
+    }
+
+    async logs() {
+      if (!engine.logStream.stream) throw new Error("missing log stream");
+      return engine.logStream.stream;
     }
 
     async stats() {
@@ -801,5 +813,46 @@ describe("listContainers stats fan-out (M8)", () => {
 
     expect(stopped[0].cpuPercent).toBeNull();
     expect(stopped[0].memUsage).toBeNull();
+  });
+});
+
+describe("container log line buffering", () => {
+  it("emits a truncated line when a partial line exceeds the cap", async () => {
+    runningContainerFixture();
+    const original = engine.containers.get("original1");
+    if (!original) throw new Error("missing fixture");
+    original.Config.Tty = true;
+    const stream = new PassThrough();
+    engine.logStream.stream = stream;
+    const backend = await createDockerBackend({}, "tcp://test");
+    const chunks: string[] = [];
+    const unsubscribe = await backend.subscribeToContainerLogs("original1", (chunk) => {
+      chunks.push(...chunk.lines.map((line) => line.msg));
+    });
+    stream.write("x".repeat(70_000));
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toContain("[truncated]");
+    expect(chunks[0].length).toBeLessThan(70_000);
+    await unsubscribe();
+  });
+  it("caps a line that arrives complete, whether in one chunk or across two under the cap", async () => {
+    runningContainerFixture();
+    const original = engine.containers.get("original1");
+    if (!original) throw new Error("missing fixture");
+    original.Config.Tty = true;
+    const stream = new PassThrough();
+    engine.logStream.stream = stream;
+    const backend = await createDockerBackend({}, "tcp://test");
+    const chunks: string[] = [];
+    const unsubscribe = await backend.subscribeToContainerLogs("original1", (chunk) => {
+      chunks.push(...chunk.lines.map((line) => line.msg));
+    });
+    stream.write(`t ${"a".repeat(70_000)}\n`);
+    stream.write(`t ${"b".repeat(60_000)}`);
+    stream.write(`${"b".repeat(60_000)}\nt after\n`);
+    expect(chunks).toHaveLength(3);
+    expect(chunks.slice(0, 2).every((line) => line.endsWith("[truncated]") && line.length < 66_000)).toBe(true);
+    expect(chunks[2]).toBe("after");
+    await unsubscribe();
   });
 });

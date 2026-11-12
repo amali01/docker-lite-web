@@ -1426,15 +1426,29 @@ export async function createDockerBackend(
         });
 
         let buffer = "";
+        let discardingLine = false;
+        const maxPendingLineLength = 64 * 1024;
 
         const handleStringData = (text: string) => {
+          if (discardingLine) {
+            const newline = text.indexOf("\n");
+            if (newline === -1) return;
+            text = text.slice(newline + 1);
+            discardingLine = false;
+          }
           buffer += text;
           const lines = buffer.split("\n");
           buffer = lines.pop() || "";
+          if (buffer.length > maxPendingLineLength) {
+            lines.push(`${buffer.slice(0, maxPendingLineLength)} [truncated]`);
+            buffer = "";
+            discardingLine = true;
+          }
 
           const parsedLines = lines
             .filter(Boolean)
-            .map((line) => {
+            .map((raw) => {
+              const line = raw.length > maxPendingLineLength ? `${raw.slice(0, maxPendingLineLength)} [truncated]` : raw;
               const firstSpace = line.indexOf(" ");
               const rawMsg = (firstSpace === -1 ? line : line.slice(firstSpace + 1)).replace(/\r$/, "");
               return {
