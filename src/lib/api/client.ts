@@ -11,7 +11,16 @@ type AuthRuntimeState = {
   tokenBaseUrl: string | null;
 };
 
-const normalizeBaseUrl = (url: string) => url.trim().replace(/\/+$/, "") || DEFAULT_API_BASE_URL;
+/**
+ * The absolute backend a request with this base URL actually reaches, resolved
+ * the way fetch resolves it (an empty or "/prefix" base is the page's origin).
+ * The token binding compares these, never the raw strings.
+ */
+export function resolveBackend(baseUrl: string) {
+  const origin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  return URL.canParse(`${trimmed}/`, origin) ? new URL(`${trimmed}/`, origin).href : trimmed;
+}
 
 const authRuntimeState: AuthRuntimeState = {
   token: typeof window === "undefined" ? null : window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY),
@@ -19,7 +28,7 @@ const authRuntimeState: AuthRuntimeState = {
   tokenBaseUrl:
     typeof window === "undefined"
       ? null
-      : window.localStorage.getItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY) ?? getApiBaseUrl(),
+      : window.localStorage.getItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY) ?? resolveBackend(getApiBaseUrl()),
 };
 
 export class ApiClientError extends Error {
@@ -43,10 +52,10 @@ export class ApiClientError extends Error {
 export function setAuthRuntimeState(state: { token?: string | null; baseUrl?: string }) {
   if (typeof state.token !== "undefined") {
     authRuntimeState.token = state.token;
-    authRuntimeState.tokenBaseUrl = state.token ? normalizeBaseUrl(state.baseUrl ?? getApiBaseUrl()) : null;
+    authRuntimeState.tokenBaseUrl = state.token ? resolveBackend(state.baseUrl ?? getApiBaseUrl()) : null;
 
     if (typeof window !== "undefined") {
-      if (state.token && authRuntimeState.tokenBaseUrl) {
+      if (state.token && authRuntimeState.tokenBaseUrl !== null) {
         window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, state.token);
         window.localStorage.setItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY, authRuntimeState.tokenBaseUrl);
       } else {
@@ -78,7 +87,9 @@ export function setApiBaseUrl(url: string) {
     return;
   }
 
-  if (normalizeBaseUrl(url) !== normalizeBaseUrl(getApiBaseUrl())) {
+  // Compare what would be stored with what is, both resolved as requests resolve them.
+  const stored = url.trim() ? url.trim().replace(/\/+$/, "") : DEFAULT_API_BASE_URL;
+  if (resolveBackend(stored) !== resolveBackend(getApiBaseUrl())) {
     resetAuthRuntimeState();
   }
 
@@ -98,6 +109,7 @@ type ApiRequestInit = RequestInit & {
 export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const { baseUrl, auth, headers: callerHeaders, ...rest } = init ?? {};
   const includeAuth = auth ?? false;
+  const requestBase = baseUrl ?? getApiBaseUrl();
 
   // Caller headers merge over the defaults (Accept/Content-Type: caller wins,
   // matching normal fetch-wrapper convention), but the bearer token is applied
@@ -111,12 +123,12 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
     // backend another tab switched the shared base URL to.
     ...(includeAuth &&
     authRuntimeState.token &&
-    authRuntimeState.tokenBaseUrl === normalizeBaseUrl(baseUrl ?? getApiBaseUrl())
+    authRuntimeState.tokenBaseUrl === resolveBackend(requestBase)
       ? { Authorization: `Bearer ${authRuntimeState.token}` }
       : {}),
   };
 
-  const response = await fetch(`${baseUrl ?? getApiBaseUrl()}${path}`, {
+  const response = await fetch(`${requestBase}${path}`, {
     ...rest,
     headers,
   });

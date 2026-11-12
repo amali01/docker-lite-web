@@ -7,7 +7,7 @@ import {
   setLoginRequired,
   updateCredentials,
 } from "@/lib/api/resources";
-import { getApiBaseUrl, resetAuthRuntimeState, setAuthRuntimeState } from "@/lib/api/client";
+import { resetAuthRuntimeState, setAuthRuntimeState } from "@/lib/api/client";
 import type {
   AuthLoginPayload,
   UpdateCredentialsPayload,
@@ -59,13 +59,11 @@ export function useLogin() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    // Capture the issuing backend before the request goes out (see setAuthRuntimeState).
-    onMutate: () => ({ issuedBy: getApiBaseUrl() }),
     mutationFn: (payload: AuthLoginPayload) => login(payload),
-    onSuccess: async (session, _payload, context) => {
+    onSuccess: async (session) => {
       setAuthRuntimeState({
         token: session.token,
-        baseUrl: context.issuedBy,
+        baseUrl: session.issuedBy,
       });
       await refreshAuth(queryClient);
     },
@@ -104,12 +102,11 @@ export function useUpdateCredentials() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    onMutate: () => ({ issuedBy: getApiBaseUrl() }),
     mutationFn: (payload: UpdateCredentialsPayload) => updateCredentials(payload),
-    onSuccess: async (session, _payload, context) => {
+    onSuccess: async (session) => {
       setAuthRuntimeState({
         token: session.token,
-        baseUrl: context.issuedBy,
+        baseUrl: session.issuedBy,
       });
       await refreshAuth(queryClient);
     },

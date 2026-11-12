@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, getApiBaseUrl } from "./client";
 import {
   AuthConfigView,
   AuthLoginPayload,
@@ -27,11 +27,15 @@ export function getAuthSession() {
   return apiRequest<AuthSessionState>("/api/auth/session", { auth: true });
 }
 
-export function login(payload: AuthLoginPayload) {
-  return apiRequest<AuthLoginResponse>("/api/auth/login", {
+/** `issuedBy` is the exact base the request went to, so the token can be bound to it. */
+export async function login(payload: AuthLoginPayload) {
+  const issuedBy = getApiBaseUrl();
+  const session = await apiRequest<AuthLoginResponse>("/api/auth/login", {
+    baseUrl: issuedBy,
     method: "POST",
     body: JSON.stringify(payload),
   });
+  return { ...session, issuedBy };
 }
 
 export function logout() {
@@ -62,12 +66,15 @@ export function getAuthConfig() {
   });
 }
 
-export function updateCredentials(payload: UpdateCredentialsPayload) {
-  return apiRequest<AuthLoginResponse>("/api/auth/credentials", {
+export async function updateCredentials(payload: UpdateCredentialsPayload) {
+  const issuedBy = getApiBaseUrl();
+  const session = await apiRequest<AuthLoginResponse>("/api/auth/credentials", {
+    baseUrl: issuedBy,
     auth: true,
     method: "POST",
     body: JSON.stringify(payload),
   });
+  return { ...session, issuedBy };
 }
 
 export function getEngineInfo(baseUrl?: string) {

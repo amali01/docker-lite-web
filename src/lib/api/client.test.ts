@@ -5,6 +5,7 @@ import {
   getApiBaseUrl,
   getAuthToken,
   resetAuthRuntimeState,
+  resolveBackend,
   resolveStreamEndpoint,
   setApiBaseUrl,
   setAuthRuntimeState,
@@ -68,6 +69,33 @@ describe("api client auth behavior", () => {
 
     expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
     expect(fetchMock.mock.calls[1][1].headers).toHaveProperty("Authorization", "Bearer token-for-a");
+  });
+
+  it("resolves backends the way fetch does before comparing them", () => {
+    const origin = window.location.origin;
+    expect(resolveBackend("http://127.0.0.1:9001/")).toBe(resolveBackend("http://127.0.0.1:9001"));
+    expect(resolveBackend("")).toBe(`${origin}/`);
+    expect(resolveBackend("/")).toBe(`${origin}/`);
+    expect(resolveBackend("/prefix/")).toBe(`${origin}/prefix/`);
+  });
+
+  it("treats a saved '/' as the page origin, a different backend from the default", () => {
+    setAuthRuntimeState({ token: "token-for-default" });
+    setApiBaseUrl("/");
+    expect(getAuthToken()).toBeNull();
+  });
+
+  it("does not send the token on a request whose explicit base resolves elsewhere", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ ok: true }))));
+    setAuthRuntimeState({ token: "token-for-default" });
+    await apiRequest("/api/engine", { baseUrl: "", auth: true });
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+  });
+
+  it("persists the binding of a same-origin token so it survives a reload", () => {
+    setAuthRuntimeState({ token: "same-origin-token", baseUrl: "" });
+    expect(window.localStorage.getItem("docklite.auth-token")).toBe("same-origin-token");
+    expect(window.localStorage.getItem("docklite.auth-token-base-url")).toBe(`${window.location.origin}/`);
   });
 
   it("adds the bearer token to authenticated requests", async () => {
