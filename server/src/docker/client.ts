@@ -1023,6 +1023,11 @@ export async function createDockerBackend(
   function refreshStatsMap(runningContainers: Array<{ Id: string }>) {
     inFlightStats ??= getStatsMap(runningContainers, docker)
       .then((stats) => {
+        // getStatsMap drops a container whose sample failed; keep its previous sample instead of blanking it.
+        for (const { Id } of runningContainers) {
+          const previous = cachedStats.get(Id);
+          if (previous && !stats.has(Id)) stats.set(Id, previous);
+        }
         cachedStats = stats;
         cachedStatsAt = Date.now();
         return stats;
@@ -1037,8 +1042,10 @@ export async function createDockerBackend(
     if (cachedStatsAt === 0) {
       return await refreshStatsMap(runningContainers);
     }
-    // A container that started since the last fan-out (or mid-way through it) gets an early refresh.
-    // shortcut: a container whose stats call keeps failing re-triggers a background fan-out each poll; fine at this scale.
+    // A container that started since the last fan-out gets an early refresh.
+    // shortcut: one that starts while a fan-out is in flight waits one more poll (~10 s) for numbers, and one
+    // whose stats call keeps failing re-triggers a background fan-out each poll; refresh-on-completion would fix
+    // the first but loop on the second.
     const missing = runningContainers.some((container) => !cachedStats.has(container.Id));
     if ((missing || Date.now() - cachedStatsAt >= STATS_CACHE_TTL_MS) && !inFlightStats) {
       refreshStatsMap(runningContainers).catch((error: unknown) => {

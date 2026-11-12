@@ -799,6 +799,23 @@ describe("listContainers stats fan-out (M8)", () => {
     expect(rows.every((row) => row.cpuPercent !== null)).toBe(true);
   });
 
+  it("keeps a container's previous sample when its stats call fails during a refresh", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-01T00:00:00Z"));
+    listedRunningContainers(1);
+    const backend = await createDockerBackend({}, "tcp://test");
+    const [first] = await backend.listContainers();
+    expect(first.cpuPercent).not.toBeNull();
+
+    engine.statsFailure = true;
+    vi.setSystemTime(new Date("2024-01-01T00:00:20Z"));
+    await backend.listContainers(); // serves cache, refreshes in the background, and that refresh's sample fails
+    await vi.advanceTimersByTimeAsync(1);
+    const [afterFailedRefresh] = await backend.listContainers();
+
+    expect(afterFailedRefresh.cpuPercent).toBe(first.cpuPercent);
+  });
+
   it("collapses concurrent callers (two browser tabs) into one fan-out", async () => {
     listedRunningContainers(3);
     const backend = await createDockerBackend({}, "tcp://test");
