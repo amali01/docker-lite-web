@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Dashboard from "@/pages/Dashboard";
@@ -46,6 +46,17 @@ function renderDashboardRoute() {
 }
 
 describe("Dashboard", () => {
+  it("clears old logs when switching containers", async () => {
+    renderWithProviders(<Dashboard />);
+    await screen.findByText("nginx-proxy");
+    fireEvent.click(screen.getByRole("button", { name: "View logs for nginx-proxy" }));
+    await act(async () => {});
+    const instances = Reflect.get(EventSource, "instances");
+    act(() => instances.at(-1).emit("log", { containerId: "1", lines: [{ time: new Date().toISOString(), msg: "old log" }] }));
+    expect(screen.getByText("old log")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View logs for postgres-db" }));
+    expect(screen.queryByText("old log")).not.toBeInTheDocument();
+  });
   beforeEach(() => {
     fetchMock.mockReset();
     engineInfo = defaultEngineInfo;

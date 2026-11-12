@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { toast } from "sonner";
@@ -137,6 +137,18 @@ describe("Containers Page", () => {
     renderWithProviders(<Containers />);
     expect(await screen.findByText("nginx-proxy")).toBeInTheDocument();
     expect(screen.getByText("sports-postgres")).toBeInTheDocument();
+  });
+
+  it("clears old logs when switching containers", async () => {
+    renderWithProviders(<Containers />);
+    await screen.findByText("nginx-proxy");
+    fireEvent.click(screen.getByRole("button", { name: "View logs for nginx-proxy" }));
+    await act(async () => {});
+    const instances = Reflect.get(EventSource, "instances");
+    act(() => instances.at(-1).emit("log", { containerId: "ctr-1", lines: [{ time: new Date().toISOString(), msg: "old log" }] }));
+    expect(screen.getByText("old log")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View logs for sports-postgres" }));
+    expect(screen.queryByText("old log")).not.toBeInTheDocument();
   });
 
   it("groups compose containers under a stack row", async () => {

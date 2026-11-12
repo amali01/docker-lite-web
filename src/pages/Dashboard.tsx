@@ -381,7 +381,7 @@ export default function Dashboard() {
         </div>
       </div>
       {confirmationDialog}
-      {logsContainer && <ContainerLogs containerId={logsContainer.id} containerName={logsContainer.name} onClose={() => setLogsContainer(null)} />}
+      {logsContainer && <ContainerLogs key={JSON.stringify([engine.selectedEngineId, logsContainer.id])} containerId={logsContainer.id} containerName={logsContainer.name} onClose={() => setLogsContainer(null)} />}
       {terminalContainer && (
         <div className="fixed right-0 top-0 bottom-0 w-[600px] border-l shadow-2xl bg-card z-50 flex flex-col max-w-[90vw]">
           <div className="flex items-center justify-between p-3 border-b bg-muted/30">

@@ -22,6 +22,7 @@ import {
 } from "@/hooks/use-containers";
 import { describeContainerRemoval, useContainerActions } from "@/hooks/use-container-actions";
 import { useTableSelection } from "@/hooks/use-table-selection";
+import { useEngineInfo } from "@/hooks/use-engine";
 import { ContainerSummary, RunContainerPayload } from "@/lib/api/types";
 import { composeProjectOfContainer } from "@/lib/compose-project";
 import { useResourceGroups } from "@/lib/resource-groups";
@@ -34,6 +35,7 @@ export default function Containers() {
   const [logsContainer, setLogsContainer] = useState<ContainerSummary | null>(null);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
   const containersQuery = useContainers();
+  const engineQuery = useEngineInfo();
   const runMutation = useRunContainer();
   const { runAction, runBulk, confirm, confirmationDialog } = useContainerActions();
   const startComposeProjectMutation = useStartComposeProject();
@@ -550,6 +552,7 @@ export default function Containers() {
 
       {logsContainer && (
         <ContainerLogs
+          key={JSON.stringify([engineQuery.data?.selectedEngineId, logsContainer.id])}
           containerId={logsContainer.id}
           containerName={logsContainer.name}
           onClose={() => setLogsContainer(null)}
