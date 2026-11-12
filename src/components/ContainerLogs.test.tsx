@@ -189,4 +189,48 @@ describe("ContainerLogs", () => {
       resetAuthRuntimeState();
     }
   });
+
+  it("replaces old lines with the replay after reconnecting", async () => {
+    vi.useFakeTimers();
+    try {
+      await renderLogs();
+      const first = getInstances().at(-1);
+      act(() => first?.emit("log", { containerId: "ctr-1", lines: [line("replayed")] }));
+      await act(async () => {
+        first?.onerror?.(new Event("error"));
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      act(() => getInstances().at(-1)?.emit("log", { containerId: "ctr-1", lines: [line("replayed")] }));
+      expect(screen.getAllByText("replayed")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a paused view frozen through a reconnect, then shows only the replay on resume", async () => {
+    vi.useFakeTimers();
+    try {
+      await renderLogs();
+      const first = getInstances().at(-1);
+      act(() => first?.emit("log", { containerId: "ctr-1", lines: [line("before pause")] }));
+      fireEvent.click(screen.getByTitle("Pause"));
+
+      await act(async () => {
+        first?.onerror?.(new Event("error"));
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      act(() => getInstances().at(-1)?.emit("log", { containerId: "ctr-1", lines: [line("before pause"), line("replayed")] }));
+      act(() => getInstances().at(-1)?.emit("log", { containerId: "ctr-1", lines: [line("live")] }));
+
+      expect(screen.getAllByText("before pause")).toHaveLength(1);
+      expect(screen.queryByText("replayed")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTitle("Resume"));
+      expect(screen.getAllByText("before pause")).toHaveLength(1);
+      expect(screen.getByText("replayed")).toBeInTheDocument();
+      expect(screen.getByText("live")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

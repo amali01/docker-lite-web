@@ -30,6 +30,8 @@ export function ContainerLogs({ containerId, containerName, onClose }: Container
   // Lines received while paused, flushed into `lines` on resume so the view
   // catches up without re-fetching (and re-appending) the server's replay.
   const pendingRef = useRef<ContainerLogLine[]>([]);
+  // Set when a reconnect replay arrives while paused: on resume, `pending` replaces the view.
+  const replaceOnResumeRef = useRef(false);
 
   // The stream stays open across pause/resume: reopening on resume would make
   // the server replay its `tail: 500` backlog (server/src/docker/client.ts),
@@ -40,6 +42,7 @@ export function ContainerLogs({ containerId, containerName, onClose }: Container
     let closed = false;
     let source: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let replaceOnNextChunk = false;
 
     const handleMessage = (event: MessageEvent<string>) => {
       let chunk: ContainerLogsChunk;
@@ -47,6 +50,18 @@ export function ContainerLogs({ containerId, containerName, onClose }: Container
         chunk = JSON.parse(event.data) as ContainerLogsChunk;
       } catch (error) {
         console.error("Discarding malformed container log frame", error);
+        return;
+      }
+
+      if (replaceOnNextChunk) {
+        replaceOnNextChunk = false;
+        pendingRef.current = appendCapped([], chunk.lines);
+        if (pausedRef.current) {
+          replaceOnResumeRef.current = true;
+          return;
+        }
+        pendingRef.current = [];
+        setLines(appendCapped([], chunk.lines));
         return;
       }
 
@@ -83,6 +98,7 @@ export function ContainerLogs({ containerId, containerName, onClose }: Container
         // this, one blip would break the stream permanently.
         eventSource.onerror = () => {
           eventSource.close();
+          replaceOnNextChunk = true;
           scheduleReconnect();
         };
       } catch (error) {
@@ -103,10 +119,12 @@ export function ContainerLogs({ containerId, containerName, onClose }: Container
 
   useEffect(() => {
     pausedRef.current = paused;
-    if (!paused && pendingRef.current.length > 0) {
+    if (!paused && (pendingRef.current.length > 0 || replaceOnResumeRef.current)) {
       const pending = pendingRef.current;
+      const replace = replaceOnResumeRef.current;
       pendingRef.current = [];
-      setLines((previous) => appendCapped(previous, pending));
+      replaceOnResumeRef.current = false;
+      setLines((previous) => appendCapped(replace ? [] : previous, pending));
     }
   }, [paused]);
 
