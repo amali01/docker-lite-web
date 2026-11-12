@@ -17,7 +17,7 @@ CACHE_DIR="$OUT_DIR/.cache"
 
 # Node runtime to bundle. Must share the ABI major of the node that compiles the
 # native deps below (this machine's node) so argon2/ssh2 load on the target.
-NODE_VERSION="${DOCKLITE_BUNDLE_NODE:-v24.9.0}"
+NODE_VERSION="${DOCKLITE_BUNDLE_NODE:-v26.13.1}"
 
 # Exact versions of the native/dynamic-require deps, kept in sync with
 # scripts/install-local.sh (which is the source of truth for the local install).

@@ -14,9 +14,9 @@
 #    to re-seed an existing install, or change the password under Settings.
 services:
   backend:
-    image: node:24-alpine
+    image: node:26-alpine
     working_dir: /app
-    command: sh -lc "corepack enable && pnpm install && pnpm server:dev"
+    command: sh -lc "npm install -g pnpm@11.21.0 && pnpm install && pnpm server:dev"
     environment:
       DOCKLITE_DOCKER_SOCKET: /var/run/docker.sock
       # Container-internal bind; host-side exposure is the ports entry below.
@@ -32,9 +32,9 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
 
   frontend:
-    image: node:24-alpine
+    image: node:26-alpine
     working_dir: /app
-    command: sh -lc "corepack enable && pnpm install && pnpm dev --host 0.0.0.0 --port 8080"
+    command: sh -lc "npm install -g pnpm@11.21.0 && pnpm install && pnpm dev --host 0.0.0.0 --port 8080"
     ports:
       - "${DOCKLITE_BIND_ADDRESS:-127.0.0.1}:${DOCKLITE_FRONTEND_PORT:-8080}:8080"
     volumes:
