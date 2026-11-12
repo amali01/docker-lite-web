@@ -1357,7 +1357,9 @@ export async function createDockerBackend(
           await docker.getNetwork(networkName).connect({ Container: replacement.id, EndpointConfig: endpointConfig });
         }
 
-        await replacement.start();
+        if (wasRunning) {
+          await replacement.start();
+        }
       } catch (error) {
         const restoreFailure = await restoreOriginalContainer({ original, replacement, renamed, name, wasRunning });
 

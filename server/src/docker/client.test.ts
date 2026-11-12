@@ -602,6 +602,18 @@ describe("rebuildContainer recreates the container (M7)", () => {
     expect(summary.name).toBe("web");
   });
 
+  it("leaves a stopped replacement stopped", async () => {
+    runningContainerFixture();
+    const original = engine.containers.get("original1");
+    if (!original) throw new Error("missing fixture");
+    original.State.Running = false;
+    original.State.Status = "exited";
+    const backend = await createDockerBackend({}, "tcp://test");
+    await backend.rebuildContainer("original1");
+    expect(engine.calls).not.toContain("start:/web");
+    expect(engine.containers.get("replacement1")?.State.Running).toBe(false);
+  });
+
   it("preserves name, host config, env, labels and every network attachment", async () => {
     runningContainerFixture();
     const backend = await createDockerBackend({}, "tcp://test");
