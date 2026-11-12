@@ -1,6 +1,6 @@
 import cors from "cors";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import express, { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { DockLiteAuth } from "./auth/middleware";
@@ -75,8 +75,21 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
   const indexHtmlPath = staticDir ? resolve(staticDir, "index.html") : null;
 
   if (sameOriginMode && staticDir && indexHtmlPath && existsSync(indexHtmlPath)) {
-    app.use(express.static(staticDir));
+    // Vite fingerprints everything under assets/, so those can be cached forever;
+    // everything else (index.html, favicon) must be revalidated on each load.
+    const assetsPrefix = resolve(staticDir, "assets") + sep;
+    app.use(
+      express.static(staticDir, {
+        setHeaders(response, filePath) {
+          response.setHeader(
+            "Cache-Control",
+            filePath.startsWith(assetsPrefix) ? "public, max-age=31536000, immutable" : "no-cache",
+          );
+        },
+      }),
+    );
     app.get(/^(?!\/api\/).*/, (_request, response) => {
+      response.setHeader("Cache-Control", "no-cache");
       response.sendFile(indexHtmlPath);
     });
   }

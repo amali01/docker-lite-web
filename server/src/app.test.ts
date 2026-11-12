@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -52,6 +52,7 @@ interface CreateTestAppOptions {
   onShutdown?: () => void;
   allowAuthBypass?: boolean;
   sameOriginMode?: boolean;
+  staticDir?: string;
 }
 
 async function createTestApp(options: CreateTestAppOptions = {}) {
@@ -88,6 +89,7 @@ async function createTestApp(options: CreateTestAppOptions = {}) {
       auth,
       onShutdown: options.onShutdown,
       sameOriginMode: options.sameOriginMode,
+      staticDir: options.staticDir,
     }),
   };
 }
@@ -755,5 +757,51 @@ describe("state-changing origin gate", () => {
     const response = await request(app).get("/api/health").set("Origin", "https://evil.example.com");
 
     expect(response.status).toBe(200);
+  });
+});
+
+describe("static asset caching", () => {
+  const tmpDirs: string[] = [];
+
+  afterEach(async () => {
+    await drainBackends();
+    await Promise.all(tmpDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+    tmpDirs.length = 0;
+  });
+
+  async function setupStaticApp() {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const staticRoot = await mkdtemp(join(tmpdir(), "docklite-static-test-"));
+    tmpDirs.push(staticRoot);
+    const staticDir = join(staticRoot, "dist");
+    await mkdir(join(staticDir, "assets"), { recursive: true });
+    await writeFile(join(staticDir, "assets", "app-abc123.js"), "console.log('app');");
+    await writeFile(join(staticDir, "index.html"), "<!doctype html><title>DockLite</title>");
+    const { app, dir } = await createTestApp({ sameOriginMode: true, staticDir });
+    tmpDirs.push(dir);
+    return app;
+  }
+
+  it("serves fingerprinted assets as immutable for a year", async () => {
+    const app = await setupStaticApp();
+
+    const response = await request(app).get("/assets/app-abc123.js");
+
+    expect(response.status).toBe(200);
+    expect(response.headers["cache-control"]).toContain("immutable");
+    expect(response.headers["cache-control"]).toContain("max-age=31536000");
+  });
+
+  it("revalidates index.html and the SPA fallback on every load", async () => {
+    const app = await setupStaticApp();
+
+    const root = await request(app).get("/");
+    const clientRoute = await request(app).get("/some/client/route");
+
+    for (const response of [root, clientRoute]) {
+      expect(response.status).toBe(200);
+      expect(response.text).toContain("<title>DockLite</title>");
+      expect(response.headers["cache-control"]).toBe("no-cache");
+    }
   });
 });
