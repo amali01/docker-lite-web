@@ -1,7 +1,7 @@
 import { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   containerDetailsQueryKey,
   containerInspectQueryKey,
@@ -56,6 +56,11 @@ describe("container mutations", () => {
 describe("container stats history", () => {
   const sample = (sampledAt: string) => ({ sampledAt, cpuPercent: 1, memoryUsageBytes: 2, memoryLimitBytes: null });
   const key = (id: string) => ["container-stats", null, id];
+
+  // The keys assume no engine is known yet. Without this the engine query would
+  // reach whatever answers on the default backend port and change the key.
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {}))));
+  afterEach(() => vi.unstubAllGlobals());
 
   it("includes cached samples on the first render", () => {
     const client = new QueryClient();
