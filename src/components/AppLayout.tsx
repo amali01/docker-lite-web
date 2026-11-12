@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { Menu } from "lucide-react";
 import { AppSidebar } from "./AppSidebar";
@@ -37,7 +37,10 @@ export function AppLayout() {
         </header>
 
         <main className="min-w-0 flex-1 overflow-y-auto">
-          <Outlet />
+          {/* Inside the layout so the sidebar stays put while a page chunk loads. */}
+          <Suspense fallback={<div className="p-6 font-mono text-sm text-muted-foreground">Loading…</div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>
