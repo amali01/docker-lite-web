@@ -1539,8 +1539,7 @@ export async function createDockerBackend(
 
       try {
         const volume = await docker.createVolume({ Name: payload.name.trim(), Driver: "local" });
-        const volumeHandle = docker.getVolume(volume.Name);
-        const details = await volumeHandle.inspect();
+        const details = await volume.inspect();
 
         return {
           name: details.Name,

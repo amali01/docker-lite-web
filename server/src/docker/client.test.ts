@@ -246,6 +246,27 @@ vi.mock("dockerode", () => {
     async listVolumes() {
       return { Volumes: structuredClone(engine.volumes) };
     }
+
+    getVolume(name: string) {
+      return {
+        name,
+        async inspect() {
+          const volume = engine.volumes.find((candidate) => candidate.Name === name);
+
+          if (!volume) {
+            throw notFound(`volume ${name}`);
+          }
+
+          return structuredClone(volume);
+        },
+      };
+    }
+
+    // Like real dockerode, resolves to a handle (lowercase `name`), not the inspect body.
+    async createVolume(options: { Name: string; Driver: string }) {
+      engine.volumes.push({ Name: options.Name, Driver: options.Driver, Mountpoint: `/v/${options.Name}` });
+      return this.getVolume(options.Name);
+    }
   }
 
   return { default: FakeDocker };
@@ -537,6 +558,20 @@ describe("listVolumes created date (M6)", () => {
     const [volume] = await backend.listVolumes();
 
     expect(volume.created).toBe(new Date().toISOString().slice(0, 10));
+  });
+});
+
+// createVolume used to read `.Name` off the handle dockerode returns (which only
+// has `.name`), so it inspected a volume called "undefined" and 404'd after
+// the volume had already been created.
+describe("createVolume", () => {
+  it("returns the created volume's details", async () => {
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    const volume = await backend.createVolume({ name: "app-data" });
+
+    expect(volume.name).toBe("app-data");
+    expect(volume.mountpoint).toBe("/v/app-data");
   });
 });
 
