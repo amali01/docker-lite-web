@@ -92,6 +92,14 @@ describe("api client auth behavior", () => {
     expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
   });
 
+  it("sends a '/' base to the page origin, where its binding points, not to a host called 'api'", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ ok: true }))));
+    setAuthRuntimeState({ token: "same-origin-token", baseUrl: "/" });
+    await apiRequest("/api/engine", { baseUrl: "/", auth: true });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/engine");
+    expect(fetchMock.mock.calls[0][1].headers).toHaveProperty("Authorization", "Bearer same-origin-token");
+  });
+
   it("persists the binding of a same-origin token so it survives a reload", () => {
     setAuthRuntimeState({ token: "same-origin-token", baseUrl: "" });
     expect(window.localStorage.getItem("docklite.auth-token")).toBe("same-origin-token");

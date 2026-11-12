@@ -109,7 +109,8 @@ type ApiRequestInit = RequestInit & {
 export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const { baseUrl, auth, headers: callerHeaders, ...rest } = init ?? {};
   const includeAuth = auth ?? false;
-  const requestBase = baseUrl ?? getApiBaseUrl();
+  // Trimmed once and used for both the fetch and the token check, so they cannot disagree ("/" + "/api" would be "//api").
+  const requestBase = (baseUrl ?? getApiBaseUrl()).trim().replace(/\/+$/, "");
 
   // Caller headers merge over the defaults (Accept/Content-Type: caller wins,
   // matching normal fetch-wrapper convention), but the bearer token is applied
