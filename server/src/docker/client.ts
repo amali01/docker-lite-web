@@ -1037,7 +1037,10 @@ export async function createDockerBackend(
     if (cachedStatsAt === 0) {
       return await refreshStatsMap(runningContainers);
     }
-    if (Date.now() - cachedStatsAt >= STATS_CACHE_TTL_MS && !inFlightStats) {
+    // A container that started since the last fan-out (or mid-way through it) gets an early refresh.
+    // shortcut: a container whose stats call keeps failing re-triggers a background fan-out each poll; fine at this scale.
+    const missing = runningContainers.some((container) => !cachedStats.has(container.Id));
+    if ((missing || Date.now() - cachedStatsAt >= STATS_CACHE_TTL_MS) && !inFlightStats) {
       refreshStatsMap(runningContainers).catch((error: unknown) => {
         console.error("Background container stats refresh failed; keeping previous values:", error);
       });
@@ -1048,44 +1051,58 @@ export async function createDockerBackend(
   /**
    * Same idea per container, for the detail and Stats-tab endpoints: the last
    * snapshot is served at once with the time it was really sampled, and
-   * refreshed in the background once it is older than the TTL.
-   * shortcut: entries are tiny and only evicted when the daemon answers 404 for
-   * that container, so a never-polled-again container keeps one entry until restart.
+   * refreshed in the background once it is older than the TTL. Callers inspect
+   * first, so entries are keyed by the immutable container id plus its start
+   * time: a restart or a recreate under the same name never reuses old numbers,
+   * and a stopped or removed container never reaches the cache at all.
    */
   type StatsSnapshotEntry = { stats: DockerStatsSnapshot; sampledAt: number };
+  const MAX_STATS_SNAPSHOTS = 200;
   const statsSnapshots = new Map<string, StatsSnapshotEntry>();
   const inFlightSnapshots = new Map<string, Promise<StatsSnapshotEntry>>();
 
-  function refreshStatsSnapshot(id: string) {
-    let inFlight = inFlightSnapshots.get(id);
+  function refreshStatsSnapshot(containerId: string, key: string) {
+    let inFlight = inFlightSnapshots.get(key);
     if (!inFlight) {
       inFlight = docker
-        .getContainer(id)
+        .getContainer(containerId)
         .stats({ stream: false })
         .then((raw) => {
           const entry: StatsSnapshotEntry = { stats: raw as DockerStatsSnapshot, sampledAt: Date.now() };
-          statsSnapshots.set(id, entry);
+          // Re-insert so Map order is least-recently-refreshed first, then cap it.
+          statsSnapshots.delete(key);
+          statsSnapshots.set(key, entry);
+          for (const oldest of statsSnapshots.keys()) {
+            if (statsSnapshots.size <= MAX_STATS_SNAPSHOTS) break;
+            statsSnapshots.delete(oldest);
+          }
           return entry;
         })
         .finally(() => {
-          inFlightSnapshots.delete(id);
+          inFlightSnapshots.delete(key);
         });
-      inFlightSnapshots.set(id, inFlight);
+      inFlightSnapshots.set(key, inFlight);
     }
     return inFlight;
   }
 
-  async function getStatsSnapshot(id: string) {
-    const entry = statsSnapshots.get(id);
-    if (!entry) {
-      return await refreshStatsSnapshot(id);
+  /** Stats for an inspected container; only a running one is served from the cache. */
+  async function getStatsSnapshot(details: DockerInspectInfo): Promise<StatsSnapshotEntry> {
+    if (details.State?.Status !== "running") {
+      // A stopped container's stats call is instant, and a cached running sample would be wrong.
+      const stats = (await docker.getContainer(details.Id).stats({ stream: false })) as DockerStatsSnapshot;
+      return { stats, sampledAt: Date.now() };
     }
-    if (Date.now() - entry.sampledAt >= STATS_CACHE_TTL_MS && !inFlightSnapshots.has(id)) {
-      refreshStatsSnapshot(id).catch((error: unknown) => {
-        if ((error as { statusCode?: number } | null)?.statusCode === 404) {
-          statsSnapshots.delete(id);
-        }
-        console.error(`Background stats refresh for ${id} failed; keeping previous sample:`, error);
+
+    const key = `${details.Id}@${details.State.StartedAt ?? ""}`;
+    const entry = statsSnapshots.get(key);
+    if (!entry) {
+      return await refreshStatsSnapshot(details.Id, key);
+    }
+    if (Date.now() - entry.sampledAt >= STATS_CACHE_TTL_MS && !inFlightSnapshots.has(key)) {
+      // Existence and running state were just checked by inspect, so a failed refresh keeps the last sample.
+      refreshStatsSnapshot(details.Id, key).catch((error: unknown) => {
+        console.error(`Background stats refresh for ${details.Id} failed; keeping the previous sample:`, error);
       });
     }
     return entry;
@@ -1257,10 +1274,7 @@ export async function createDockerBackend(
       try {
         const container = docker.getContainer(id);
         const details = (await container.inspect()) as DockerInspectInfo;
-        // A stopped container's stats call is instant and must not show a stale running sample.
-        const { stats } = details.State?.Status === "running"
-          ? await getStatsSnapshot(id)
-          : { stats: (await container.stats({ stream: false })) as DockerStatsSnapshot };
+        const { stats } = await getStatsSnapshot(details);
         return buildContainerDetailsFromInspect(details, stats);
       } catch (error) {
         throw createContainerNotFoundError(error);
@@ -1277,7 +1291,10 @@ export async function createDockerBackend(
     },
     async getContainerStats(id) {
       try {
-        const { stats, sampledAt } = await getStatsSnapshot(id);
+        // Inspect first (milliseconds): it resolves names to the immutable id and
+        // reports whether the container still runs, so no stale sample is served.
+        const details = (await docker.getContainer(id).inspect()) as DockerInspectInfo;
+        const { stats, sampledAt } = await getStatsSnapshot(details);
         const summary = summarizeStats(stats);
         return [
           {

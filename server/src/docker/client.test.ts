@@ -785,6 +785,20 @@ describe("listContainers stats fan-out (M8)", () => {
     }));
   }
 
+  it("refreshes early, in the background, when a running container is missing from the cache", async () => {
+    listedRunningContainers(1);
+    const backend = await createDockerBackend({}, "tcp://test");
+    await backend.listContainers();
+    expect(engine.statsCalls).toHaveLength(1);
+
+    listedRunningContainers(2); // a container started since the last fan-out, well inside the TTL
+    await backend.listContainers();
+    await vi.waitFor(() => expect(engine.statsCalls).toHaveLength(3));
+
+    const rows = await backend.listContainers();
+    expect(rows.every((row) => row.cpuPercent !== null)).toBe(true);
+  });
+
   it("collapses concurrent callers (two browser tabs) into one fan-out", async () => {
     listedRunningContainers(3);
     const backend = await createDockerBackend({}, "tcp://test");
@@ -881,12 +895,13 @@ describe("listContainers stats fan-out (M8)", () => {
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     try {
+      runningContainerFixture();
       const backend = await createDockerBackend({}, "tcp://test");
-      const firstSnapshot = await backend.getContainerStats("c1");
+      const firstSnapshot = await backend.getContainerStats("original1");
 
       vi.setSystemTime(new Date("2024-01-01T00:00:20Z"));
       engine.statsFailure = true;
-      const staleSnapshot = await backend.getContainerStats("c1");
+      const staleSnapshot = await backend.getContainerStats("original1");
       await vi.advanceTimersByTimeAsync(1);
 
       expect(staleSnapshot).toEqual(firstSnapshot);
@@ -903,25 +918,56 @@ describe("per-container stats cache", () => {
   it("answers twice inside the TTL from one daemon call with the same sampledAt, then refreshes in the background", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2024-01-01T00:00:00Z"));
+    runningContainerFixture();
     const backend = await createDockerBackend({}, "tcp://test");
 
-    const [first] = await backend.getContainerStats("c1");
+    const [first] = await backend.getContainerStats("original1");
     vi.setSystemTime(new Date("2024-01-01T00:00:05Z"));
-    const [second] = await backend.getContainerStats("c1");
+    const [second] = await backend.getContainerStats("original1");
     expect(engine.statsCalls).toHaveLength(1);
     expect(second.sampledAt).toBe(first.sampledAt);
 
     vi.setSystemTime(new Date("2024-01-01T00:00:20Z"));
     engine.statsMemory = 3 * 1024 * 1024;
-    const [stale] = await backend.getContainerStats("c1");
+    const [stale] = await backend.getContainerStats("original1");
     expect(stale).toEqual(first);
     expect(engine.statsCalls).toHaveLength(2);
 
     await vi.advanceTimersByTimeAsync(1);
-    const [fresh] = await backend.getContainerStats("c1");
+    const [fresh] = await backend.getContainerStats("original1");
     expect(fresh.sampledAt).toBe("2024-01-01T00:00:20.000Z");
     expect(fresh.memoryUsageBytes).toBe(3 * 1024 * 1024);
     expect(engine.statsCalls).toHaveLength(2);
+  });
+
+  it("never reuses a sample across a restart: the start time is part of the key", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-01T00:00:00Z"));
+    const original = runningContainerFixture();
+    if (!original) throw new Error("missing fixture");
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    await backend.getContainerStats("original1");
+    original.State = { ...original.State, StartedAt: "2024-01-01T00:00:03Z" };
+    vi.setSystemTime(new Date("2024-01-01T00:00:04Z"));
+    const [afterRestart] = await backend.getContainerStats("original1");
+
+    expect(engine.statsCalls).toHaveLength(2);
+    expect(afterRestart.sampledAt).toBe("2024-01-01T00:00:04.000Z");
+  });
+
+  it("never serves a cached running sample once the container has stopped", async () => {
+    const original = runningContainerFixture();
+    if (!original) throw new Error("missing fixture");
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    await backend.getContainerStats("original1");
+    original.State = { Status: "exited", Running: false, StartedAt: original.State.StartedAt };
+    await backend.getContainerStats("original1");
+    await backend.getContainerStats("original1");
+
+    // One cached call while running, then a direct call each time once stopped.
+    expect(engine.statsCalls).toHaveLength(3);
   });
 
   it("getContainerDetails for a missing container still throws not found", async () => {
