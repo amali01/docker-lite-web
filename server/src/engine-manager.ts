@@ -86,7 +86,7 @@ export class EngineManager {
         })),
       });
     this.currentTargetId = initialTargetId ?? this.resolveInitialTargetId();
-    this.backendPromise = this.initializeBackend();
+    this.backendPromise = this.initializeBackend(initialTargetId);
     this.observeBackendPromiseRejection(this.backendPromise);
   }
 
@@ -123,10 +123,11 @@ export class EngineManager {
     return this.builtInTargets[0]?.id ?? "system";
   }
 
-  private async initializeBackend() {
-    const preferredTarget = await this.targetStore.getTargetProfile(this.currentTargetId);
+  private async initializeBackend(initialTargetId?: string) {
+    const preferredTarget = initialTargetId ? await this.targetStore.getTargetProfile(initialTargetId) : null;
     if (preferredTarget) {
       await this.targetStore.selectTarget(preferredTarget.id);
+      this.currentTargetId = preferredTarget.id;
       return this.createBackendForTargetId(preferredTarget.id);
     }
 

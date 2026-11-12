@@ -48,6 +48,28 @@ describe("EngineManager (testable without the DockerBackend facade)", () => {
     expect(info.selectedEngineId).toBe("system");
   });
 
+  it("restores the persisted remote target on a fresh manager", async () => {
+    vi.stubEnv("DOCKLITE_ADAPTER", "mock");
+    const dir = await mkdtemp(join(tmpdir(), "docklite-restart-"));
+    const filePath = join(dir, "targets.json");
+    const targets = getDefaultEngineTargets();
+    const first = new EngineManager(targets, undefined, new EngineTargetStore({ filePath }));
+    await first.getActiveBackend();
+    const remote = await first.createTarget({ kind: "ssh", label: "Remote", host: "example.test", port: 22, username: "ops", authMode: "keyFile", keyPath: "/tmp/key" });
+    await first.selectTarget(remote.id);
+    const restarted = new EngineManager(targets, undefined, new EngineTargetStore({ filePath }));
+    expect((await restarted.getEngineInfo()).selectedEngineId).toBe(remote.id);
+  });
+
+  it("falls back to the built-in target for an unknown persisted id", async () => {
+    vi.stubEnv("DOCKLITE_ADAPTER", "mock");
+    const dir = await mkdtemp(join(tmpdir(), "docklite-unknown-"));
+    const filePath = join(dir, "targets.json");
+    await writeFile(filePath, JSON.stringify({ version: 2, activeTargetId: "missing", savedTargets: [] }));
+    const manager = new EngineManager(getDefaultEngineTargets(), undefined, new EngineTargetStore({ filePath }));
+    expect((await manager.getEngineInfo()).selectedEngineId).toBe("system");
+  });
+
   it("re-resolves the active backend when a target is selected", async () => {
     vi.stubEnv("DOCKLITE_ADAPTER", "mock");
     const { manager } = await makeManager();
