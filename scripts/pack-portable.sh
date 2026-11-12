@@ -21,7 +21,7 @@ NODE_VERSION="${DOCKLITE_BUNDLE_NODE:-v24.9.0}"
 
 # Exact versions of the native/dynamic-require deps, kept in sync with
 # scripts/install-local.sh (which is the source of truth for the local install).
-ARGON2_VERSION="0.44.0"
+ARGON2_VERSION="0.45.2"
 DOCKERODE_VERSION="5.0.1"
 SSH2_VERSION="1.17.0"
 

@@ -1,11 +1,12 @@
 import { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   containerDetailsQueryKey,
   containerInspectQueryKey,
   containersQueryKey,
+  useContainerStatsHistory,
   useStopContainer,
 } from "@/hooks/use-containers";
 import { engineQueryKey } from "@/hooks/use-engine";
@@ -49,5 +50,46 @@ describe("container mutations", () => {
     expect(invalidatedKeys).toContainEqual(engineQueryKey);
     expect(invalidatedKeys).toContainEqual(containerDetailsQueryKey);
     expect(invalidatedKeys).toContainEqual(containerInspectQueryKey);
+  });
+});
+
+describe("container stats history", () => {
+  const sample = (sampledAt: string) => ({ sampledAt, cpuPercent: 1, memoryUsageBytes: 2, memoryLimitBytes: null });
+  const key = (id: string) => ["container-stats", null, id];
+
+  it("includes cached samples on the first render", () => {
+    const client = new QueryClient();
+    const samples = [sample("2026-01-01T00:00:00Z")];
+    client.setQueryData(key("one"), samples);
+    const { result } = renderHook(() => useContainerStatsHistory("one"), { wrapper: createWrapper(client) });
+    expect(result.current).toEqual(samples);
+  });
+
+  it("clears history when switching containers and accumulates only new samples", async () => {
+    const client = new QueryClient();
+    const first = sample("2026-01-01T00:00:00Z");
+    const second = sample("2026-01-01T00:00:01Z");
+    const third = sample("2026-01-01T00:00:02Z");
+    client.setQueryData(key("one"), [first]);
+    const { result, rerender } = renderHook(({ id }) => useContainerStatsHistory(id), {
+      wrapper: createWrapper(client), initialProps: { id: "one" },
+    });
+    expect(result.current).toEqual([first]);
+    rerender({ id: "two" });
+    expect(result.current).toEqual([]);
+    act(() => client.setQueryData(key("two"), [second]));
+    await waitFor(() => expect(result.current).toEqual([second]));
+    act(() => client.setQueryData(key("two"), [third]));
+    await waitFor(() => expect(result.current).toEqual([second, third]));
+  });
+
+  it("does not append a repeated sampledAt", async () => {
+    const client = new QueryClient();
+    const first = sample("2026-01-01T00:00:00Z");
+    const next = sample("2026-01-01T00:00:01Z");
+    client.setQueryData(key("one"), [first]);
+    const { result } = renderHook(() => useContainerStatsHistory("one"), { wrapper: createWrapper(client) });
+    act(() => client.setQueryData(key("one"), [{ ...first, cpuPercent: 9 }, next]));
+    await waitFor(() => expect(result.current).toEqual([first, next]));
   });
 });

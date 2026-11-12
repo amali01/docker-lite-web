@@ -20,6 +20,8 @@
       "caughtErrorsIgnorePattern": "^_",
       "ignoreRestSiblings": true
     }],
-    "react/rules-of-hooks": "error"
+    "react/rules-of-hooks": "error",
+    // Off: it flags React's documented `let ignore = false; return () => { ignore = true }` effect cleanup.
+    "react/immutability": "off"
   }
 }

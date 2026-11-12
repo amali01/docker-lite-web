@@ -22,7 +22,7 @@ PID_FILE="$DATA_DIR/docklite.pid"
 
 # Exact versions of the native/dynamic-require deps kept external to the server
 # bundle. Keep in sync with pnpm-lock.yaml when upgrading them in the repo.
-ARGON2_VERSION="0.44.0"
+ARGON2_VERSION="0.45.2"
 DOCKERODE_VERSION="5.0.1"
 SSH2_VERSION="1.17.0"
 

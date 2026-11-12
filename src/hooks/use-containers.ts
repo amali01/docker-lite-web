@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContainerStatsSample } from "@/lib/api/types";
 import {
@@ -88,22 +88,25 @@ const STATS_HISTORY_LIMIT = 24;
 export function useContainerStatsHistory(containerId?: string): ContainerStatsSample[] {
   const { data: samples } = useContainerStats(containerId, STATS_POLL_INTERVAL_MS);
   const [history, setHistory] = useState<ContainerStatsSample[]>([]);
+  const [prevContainerId, setPrevContainerId] = useState(containerId);
+  const [prevSamples, setPrevSamples] = useState<ContainerStatsSample[] | undefined>(undefined);
 
-  useEffect(() => {
+  // Accumulate during render when the inputs change, rather than in effects
+  // that would commit once with stale history and then render again.
+  if (containerId !== prevContainerId) {
+    setPrevContainerId(containerId);
+    setPrevSamples(undefined);
     setHistory([]);
-  }, [containerId]);
-
-  useEffect(() => {
-    if (!samples || samples.length === 0) {
-      return;
+  } else if (samples !== prevSamples) {
+    setPrevSamples(samples);
+    if (samples && samples.length > 0) {
+      setHistory((previous) => {
+        const lastSeen = previous.at(-1)?.sampledAt;
+        const fresh = lastSeen === undefined ? samples : samples.filter((sample) => sample.sampledAt > lastSeen);
+        return fresh.length === 0 ? previous : [...previous, ...fresh].slice(-STATS_HISTORY_LIMIT);
+      });
     }
-
-    setHistory((previous) => {
-      const lastSeen = previous.at(-1)?.sampledAt;
-      const fresh = lastSeen === undefined ? samples : samples.filter((sample) => sample.sampledAt > lastSeen);
-      return fresh.length === 0 ? previous : [...previous, ...fresh].slice(-STATS_HISTORY_LIMIT);
-    });
-  }, [samples]);
+  }
 
   return history;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -25,12 +25,15 @@ export function PromptDialog({
   onSubmit,
 }: PromptDialogProps) {
   const [value, setValue] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
 
-  useEffect(() => {
+  // Clear the field on close during render, not in an effect (no extra commit).
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setValue("");
     }
-  }, [open]);
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { inferComposeProjectFromName } from "./compose-project";
 
 /**
@@ -101,29 +101,21 @@ export function useResourceGroups<T>({
     [rowEntries],
   );
 
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  // Only the user's toggles are state; every visible group defaults to expanded.
+  const [toggledGroups, setToggledGroups] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    setExpandedGroups((current) => {
-      const next: Record<string, boolean> = {};
-      let changed = false;
+  const visibleToggles = Object.entries(toggledGroups).filter(([groupId]) => visibleGroupIds.includes(groupId));
+  if (visibleToggles.length !== Object.keys(toggledGroups).length) {
+    setToggledGroups(Object.fromEntries(visibleToggles));
+  }
 
-      for (const groupId of visibleGroupIds) {
-        next[groupId] = current[groupId] ?? true;
-        if (next[groupId] !== current[groupId]) {
-          changed = true;
-        }
-      }
+  const expandedGroups = useMemo(
+    () => Object.fromEntries(visibleGroupIds.map((groupId) => [groupId, toggledGroups[groupId] ?? true])),
+    [visibleGroupIds, toggledGroups],
+  );
 
-      if (Object.keys(current).length !== Object.keys(next).length) {
-        changed = true;
-      }
-
-      return changed ? next : current;
-    });
-  }, [visibleGroupIds]);
-
-  const toggleGroup = (project: string) => setExpandedGroups((c) => ({ ...c, [project]: !c[project] }));
+  const toggleGroup = (project: string) =>
+    setToggledGroups((current) => ({ ...current, [project]: !(current[project] ?? true) }));
 
   const groupSelectionState = (groupItems: T[]): GroupSelectionState => {
     const selected = groupItems.filter((item) => selectedIds.includes(getId(item))).length;

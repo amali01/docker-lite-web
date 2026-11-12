@@ -3,6 +3,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import DockerSettings from "@/pages/DockerSettings";
 import { resetAuthRuntimeState, setAuthRuntimeState } from "@/lib/api/client";
 import { renderWithProviders } from "@/test/render";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { render } from "@testing-library/react";
+import { authConfigQueryKey } from "@/hooks/use-auth";
 
 const fetchMock = vi.fn<typeof fetch>();
 const testTargetPayload = {
@@ -198,6 +202,13 @@ describe("DockerSettings", () => {
 
       return Promise.reject(new Error(`Unhandled ${method} ${url}`));
     });
+  });
+
+  it("seeds the admin username from cached auth config on mount", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    client.setQueryData(authConfigQueryKey, { ...authConfigFixture, adminUsername: "ops" });
+    render(<QueryClientProvider client={client}><MemoryRouter><DockerSettings /></MemoryRouter></QueryClientProvider>);
+    expect(screen.getByLabelText("Admin Username")).toHaveValue("ops");
   });
 
   it("associates settings fields with accessible labels", async () => {

@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 export function useTableSelection(ids: string[]) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const validIds = useMemo(() => new Set(ids), [ids]);
 
-  useEffect(() => {
-    setSelectedIds((current) => {
-      const next = current.filter((id) => validIds.has(id));
-      return next.length === current.length ? current : next;
-    });
-  }, [validIds]);
+  // Drop selections for rows that disappeared, during render rather than in an
+  // effect. Compared by content: callers may pass a fresh `ids` array each render.
+  if (selectedIds.some((id) => !validIds.has(id))) {
+    setSelectedIds(selectedIds.filter((id) => validIds.has(id)));
+  }
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allSelected = ids.length > 0 && ids.every((id) => selectedIdSet.has(id));

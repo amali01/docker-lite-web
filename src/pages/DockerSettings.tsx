@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Info, Pencil, PlugZap, Plus, Save, Server, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -336,13 +336,16 @@ export default function DockerSettings() {
     setDraft(defaultDraft);
   }
 
-  useEffect(() => {
-    if (!authConfig) {
-      return;
-    }
+  // Starts undefined so config already in the cache at mount still seeds the field.
+  const [prevAuthConfig, setPrevAuthConfig] = useState<typeof authConfig>(undefined);
 
-    setAdminUsername(authConfig.adminUsername);
-  }, [authConfig]);
+  // Re-seed the field whenever fresh auth config arrives, during render rather than in an effect.
+  if (authConfig !== prevAuthConfig) {
+    setPrevAuthConfig(authConfig);
+    if (authConfig) {
+      setAdminUsername(authConfig.adminUsername);
+    }
+  }
 
   async function handleSetLoginRequired(required: boolean) {
     try {

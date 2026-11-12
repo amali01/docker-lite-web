@@ -4,6 +4,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PromptDialog } from "@/components/PromptDialog";
 
 describe("PromptDialog", () => {
+  it("clears the typed value after closing and reopening", () => {
+    const props = { title: "Create Volume", label: "Volume name", placeholder: "Volume name", confirmLabel: "Create", onOpenChange: vi.fn(), onSubmit: vi.fn() };
+    const { rerender } = render(<PromptDialog {...props} open />);
+    fireEvent.change(screen.getByPlaceholderText("Volume name"), { target: { value: "my-volume" } });
+    rerender(<PromptDialog {...props} open={false} />);
+    rerender(<PromptDialog {...props} open />);
+    expect(screen.getByPlaceholderText("Volume name")).toHaveValue("");
+  });
   it("stays open with the typed value and clears pending when onSubmit rejects", async () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error("boom"));
     const onOpenChange = vi.fn();

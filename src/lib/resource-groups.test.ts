@@ -1,5 +1,6 @@
+import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { buildResourceRowEntries, inferComposeProjectFromName } from "./resource-groups";
+import { buildResourceRowEntries, inferComposeProjectFromName, useResourceGroups } from "./resource-groups";
 
 // The heuristic itself now lives in ./compose-project (moved for M24 —
 // shared with the server, see ./compose-project.test.ts). This re-export
@@ -52,5 +53,44 @@ describe("buildResourceRowEntries", () => {
     // resolver treats "bridge" as ungroupable
     const entries = buildResourceRowEntries(items, (item) => (item.name === "bridge" ? null : project(item)));
     expect(entries.every((e) => e.type === "item")).toBe(true);
+  });
+});
+
+describe("useResourceGroups expansion", () => {
+  const items: Item[] = [
+    { id: "1", name: "myapp-db" },
+    { id: "2", name: "myapp-web" },
+  ];
+  const getId = (item: Item) => item.id;
+
+  it("expands every visible group by default and toggles one closed and open again", () => {
+    const { result } = renderHook(() => useResourceGroups({ items, getProject: project, getId, selectedIds: [] }));
+
+    expect(result.current.expandedGroups).toEqual({ myapp: true });
+    act(() => result.current.toggleGroup("myapp"));
+    expect(result.current.expandedGroups).toEqual({ myapp: false });
+    act(() => result.current.toggleGroup("myapp"));
+    expect(result.current.expandedGroups).toEqual({ myapp: true });
+  });
+
+  it("expands a collapsed group again after it disappears and returns", () => {
+    const { result, rerender } = renderHook(({ current }: { current: Item[] }) =>
+      useResourceGroups({ items: current, getProject: project, getId, selectedIds: [] }),
+    { initialProps: { current: items } });
+    act(() => result.current.toggleGroup("myapp"));
+    rerender({ current: items.slice(0, 1) });
+    expect(result.current.expandedGroups).toEqual({});
+    rerender({ current: items });
+    expect(result.current.expandedGroups).toEqual({ myapp: true });
+  });
+
+  it("keeps a group collapsed across fresh but equal item arrays", () => {
+    const { result, rerender } = renderHook(({ current }: { current: Item[] }) =>
+      useResourceGroups({ items: current, getProject: project, getId, selectedIds: [] }),
+    { initialProps: { current: items } });
+    act(() => result.current.toggleGroup("myapp"));
+    rerender({ current: items.map((item) => ({ ...item })) });
+    rerender({ current: items.map((item) => ({ ...item })) });
+    expect(result.current.expandedGroups).toEqual({ myapp: false });
   });
 });
