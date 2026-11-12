@@ -7,5 +7,7 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import App from "./App.tsx";
 import "./index.css";
+import { installErrorReporting } from "./lib/error-reporting";
 
+installErrorReporting();
 createRoot(document.getElementById("root")!).render(<App />);

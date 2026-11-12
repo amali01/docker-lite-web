@@ -1,11 +1,12 @@
 import { lazy, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppLayout } from "@/components/AppLayout";
 import { ShutdownProvider } from "@/components/ShutdownProvider";
 import { useAuthSession } from "@/hooks/use-auth";
+import { reportApiError } from "@/lib/error-reporting";
 import Login from "@/pages/Login";
 import NotFound from "@/pages/NotFound";
 
@@ -80,6 +81,8 @@ const App = () => {
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        queryCache: new QueryCache({ onError: reportApiError }),
+        mutationCache: new MutationCache({ onError: reportApiError }),
         defaultOptions: {
           queries: {
             retry: false,

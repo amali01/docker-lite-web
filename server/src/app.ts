@@ -14,6 +14,8 @@ import { BackendError } from "./types";
 import { EngineManager } from "./engine-manager";
 import { createAuthRouter } from "./routes/auth";
 import { isLoopbackOrigin, requireTrustedOrigin } from "./http/origin";
+import { requestLog } from "./http/request-log";
+import { createClientErrorsRouter } from "./routes/client-errors";
 
 export interface CreateAppOptions {
   auth?: DockLiteAuth;
@@ -32,6 +34,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
 
   // Before CORS: CORS is not mounted in sameOriginMode, and never applies to
   // simple cross-origin POSTs at all. This is the CSRF gate for both modes.
+  app.use("/api", requestLog());
   app.use("/api", requireTrustedOrigin);
 
   if (!sameOriginMode) {
@@ -61,6 +64,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
   app.use("/api/images", auth.requireAuth(), createImagesRouter(resolveBackend));
   app.use("/api/volumes", auth.requireAuth(), createVolumesRouter(resolveBackend));
   app.use("/api/networks", auth.requireAuth(), createNetworksRouter(resolveBackend));
+  app.use("/api/client-errors", auth.requireAuth(), createClientErrorsRouter());
   app.use("/api", createLogsRouter(resolveBackend, auth));
 
   // Quit the app: stop the background server on the user's request. Auth-gated —

@@ -267,3 +267,18 @@ export function removeNetwork(id: string) {
     method: "DELETE",
   });
 }
+
+export interface ClientErrorReport {
+  kind: "error" | "unhandledrejection" | "api";
+  message: string;
+  stack?: string;
+  url?: string;
+}
+
+export function reportClientError(report: ClientErrorReport) {
+  return apiRequest<void>("/api/client-errors", {
+    auth: true,
+    method: "POST",
+    body: JSON.stringify(report),
+  });
+}

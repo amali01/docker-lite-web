@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { AuthConfigStore } from "./auth/config";
 import { DockLiteAuth } from "./auth/middleware";
@@ -123,6 +123,22 @@ describe("DockLite backend app", () => {
     await drainBackends();
     await Promise.all(tmpDirs.map((dir) => rm(dir, { recursive: true, force: true })));
     tmpDirs.length = 0;
+  });
+
+  it("requires auth for client error reports, then accepts one", async () => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const { app, dir } = await createTestApp();
+    tmpDirs.push(dir);
+    const report = { kind: "error", message: "boom" };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect((await request(app).post("/api/client-errors").send(report)).status).toBe(401);
+    expect(error).not.toHaveBeenCalled();
+
+    const api = await createAuthenticatedApi(app);
+    expect((await api.post("/api/client-errors").send(report)).status).toBe(204);
+    expect(error).toHaveBeenCalledWith("[client-error] error boom @ unknown");
+    error.mockRestore();
   });
 
   it("rejects an unauthenticated shutdown request", async () => {
