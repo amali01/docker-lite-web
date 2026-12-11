@@ -62,8 +62,11 @@ rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
 # Run esbuild from a cwd outside $HOME: a stray Yarn PnP manifest in any
 # ancestor directory (e.g. ~/.pnp.cjs) would otherwise hijack module resolution.
+# esbuild only arrives with vite/tsx, not as a direct dependency, so pnpm does not link it into node_modules/.bin.
+ESBUILD="$(find "$REPO_ROOT/node_modules/.pnpm" -path '*esbuild@*/node_modules/esbuild/bin/esbuild' | head -1)"
+[ -n "$ESBUILD" ] || die "esbuild not found under node_modules/.pnpm; run pnpm install"
 ESBUILD_CWD="$(mktemp -d)"
-(cd "$ESBUILD_CWD" && "$REPO_ROOT/node_modules/.bin/esbuild" "$REPO_ROOT/server/src/index.ts" \
+(cd "$ESBUILD_CWD" && "$ESBUILD" "$REPO_ROOT/server/src/index.ts" \
   --bundle --platform=node --format=cjs \
   --outfile="$STAGE_DIR/server.cjs" \
   --external:argon2 --external:dockerode --external:ssh2 --external:cpu-features \
