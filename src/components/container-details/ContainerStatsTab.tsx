@@ -32,7 +32,7 @@ function formatBytes(value: number | null) {
 export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
   // Polling lives with this component: mounted only while the Stats tab is the
   // selected tab, so leaving the tab stops the calls.
-  const history = useContainerStatsHistory(summary.id);
+  const history = useContainerStatsHistory(summary.id, summary.startedAt);
   const samples = history.length > 0 ? history : stats;
   const latest = samples.at(-1) ?? null;
   const peakCpuPercent = Math.max(...samples.map((sample) => sample.cpuPercent), 0);

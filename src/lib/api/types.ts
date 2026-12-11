@@ -130,6 +130,8 @@ export interface ContainerSummary {
   netIO: string | null;
   memLimit: string | null;
   blockIO: string | null;
+  /** When the current run started, as the engine reports it; only on a container's details. Identifies the run. */
+  startedAt?: string;
 }
 
 export interface ContainerMountSummary {
@@ -161,6 +163,8 @@ export interface ContainerStatsSample {
   cpuPercent: number;
   memoryUsageBytes: number;
   memoryLimitBytes: number | null;
+  /** The `startedAt` of the run this sample was taken from, so a sample from before a restart can be told apart. */
+  startedAt?: string;
 }
 
 export interface ContainerDetails {

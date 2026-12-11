@@ -122,7 +122,7 @@ export default function ContainerDetails() {
           <ContainerInspectTab inspect={inspectQuery.data ?? details.inspect} />
         </TabsContent>
         <TabsContent value="stats" className="mt-0">
-          <ContainerStatsTab summary={details.summary} stats={statsQuery.data ?? details.stats} />
+          <ContainerStatsTab summary={details.summary} stats={details.stats} />
         </TabsContent>
       </Tabs>
 

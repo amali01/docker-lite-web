@@ -372,7 +372,7 @@ function buildContainerDetailsFromInspect(
 ): ContainerDetails {
   const inspectDetails = details;
   const statSummary = summarizeStats(stats);
-  const summary = mapInspectToSummary(inspectDetails, stats);
+  const summary = { ...mapInspectToSummary(inspectDetails, stats), startedAt: inspectDetails.State?.StartedAt };
 
   return {
     summary: cpuKnown ? summary : { ...summary, cpuPercent: null },
@@ -388,6 +388,7 @@ function buildContainerDetailsFromInspect(
         cpuPercent: statSummary.cpuPercent,
         memoryUsageBytes: statSummary.memoryUsageBytes,
         memoryLimitBytes: statSummary.memoryLimitBytes,
+        startedAt: inspectDetails.State?.StartedAt,
       },
     ] : [],
   };
@@ -1293,10 +1294,14 @@ export async function createDockerBackend(
         if (details.State?.Status === "running" && !statsSnapshots.has(key)) {
           // The full sample makes the daemon wait ~1-2 s for CPU %; answer now from one sample (CPU unknown) and let
           // the full one land in the cache for the next call. Concurrent /stats calls share that same refresh.
+          // Only the call that starts the sample logs its failure; a joining call would log it twice.
+          const startsSample = !inFlightSnapshots.has(key);
           const full = refreshStatsSnapshot(details.Id, key);
-          full.catch((error: unknown) => {
-            console.error(`Background stats refresh for ${details.Id} failed:`, error);
-          });
+          if (startsSample) {
+            full.catch((error: unknown) => {
+              console.error(`Background stats refresh for ${details.Id} failed:`, error);
+            });
+          }
           try {
             const oneSample = (await docker.getContainer(details.Id).stats({ stream: false, "one-shot": true })) as DockerStatsSnapshot;
             return buildContainerDetailsFromInspect(details, oneSample, false);
@@ -1336,6 +1341,7 @@ export async function createDockerBackend(
             cpuPercent: summary.cpuPercent,
             memoryUsageBytes: summary.memoryUsageBytes,
             memoryLimitBytes: summary.memoryLimitBytes,
+            startedAt: details.State?.StartedAt,
           },
         ];
       } catch (error) {

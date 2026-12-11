@@ -149,6 +149,21 @@ describe("first container details view", () => {
     await expect(backend.getContainerStats("c1")).rejects.toThrow();
   });
 
+  it("logs a failed background sample once when two first views share it", async () => {
+    daemon.hold();
+    daemon.fullFails = true;
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    const both = Promise.all([backend.getContainerDetails("c1"), backend.getContainerDetails("c1")]);
+    await vi.waitFor(() => expect(daemon.calls.filter((call) => call === "one-shot")).toHaveLength(2));
+    daemon.release();
+    await both;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(daemon.calls.filter((call) => call === "full")).toHaveLength(1);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
   it("falls back to the full sample, with CPU, when the one-shot call fails", async () => {
     daemon.oneShotFails = true;
     const backend = await createDockerBackend({}, "tcp://test");
@@ -165,6 +180,18 @@ describe("first container details view", () => {
     const backend = await createDockerBackend({}, "tcp://test");
 
     await expect(backend.getContainerDetails("c1")).rejects.toThrow("one-shot unavailable");
+  });
+
+  it("tags the details and every stats sample with the run they belong to", async () => {
+    daemon.oneShotFails = true;
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    const details = await backend.getContainerDetails("c1");
+    const [statsSample] = await backend.getContainerStats("c1");
+
+    expect(details.summary.startedAt).toBe("2024-01-01T00:00:00Z");
+    expect(details.stats[0]?.startedAt).toBe("2024-01-01T00:00:00Z");
+    expect(statsSample?.startedAt).toBe("2024-01-01T00:00:00Z");
   });
 
   it("asks a stopped container for one direct sample, as before", async () => {
