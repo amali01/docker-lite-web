@@ -1,4 +1,4 @@
-import { lazy, useState } from "react";
+import { useState } from "react";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -10,14 +10,15 @@ import { reportApiError } from "@/lib/error-reporting";
 import Login from "@/pages/Login";
 import NotFound from "@/pages/NotFound";
 
-// Each page is its own chunk, fetched on first visit; the shell and login stay in the entry bundle.
-const Dashboard = lazy(() => import("@/pages/Dashboard"));
-const Containers = lazy(() => import("@/pages/Containers"));
-const ContainerDetails = lazy(() => import("@/pages/ContainerDetails"));
-const Images = lazy(() => import("@/pages/Images"));
-const Volumes = lazy(() => import("@/pages/Volumes"));
-const Networks = lazy(() => import("@/pages/Networks"));
-const DockerSettings = lazy(() => import("@/pages/DockerSettings"));
+// Pages ship in the entry bundle on purpose: a lazy page makes React 19 hold its "Loading…" fallback for a fixed
+// 300 ms (FALLBACK_THROTTLE_MS) on every first visit, which cost more than the ~41 KB gzip the chunks saved.
+import Dashboard from "@/pages/Dashboard";
+import Containers from "@/pages/Containers";
+import ContainerDetails from "@/pages/ContainerDetails";
+import Images from "@/pages/Images";
+import Volumes from "@/pages/Volumes";
+import Networks from "@/pages/Networks";
+import DockerSettings from "@/pages/DockerSettings";
 
 function ReconnectingBanner() {
   return (
