@@ -364,26 +364,32 @@ function mapInspectToSummary(details: DockerInspectInfo, stats?: DockerStatsSnap
   };
 }
 
-function buildContainerDetailsFromInspect(details: DockerInspectInfo, stats: DockerStatsSnapshot): ContainerDetails {
+/** `cpuKnown: false` for a one-shot sample: CPU % needs two samples, so it is reported as unknown, never made up. */
+function buildContainerDetailsFromInspect(
+  details: DockerInspectInfo,
+  stats: DockerStatsSnapshot,
+  cpuKnown = true,
+): ContainerDetails {
   const inspectDetails = details;
   const statSummary = summarizeStats(stats);
+  const summary = mapInspectToSummary(inspectDetails, stats);
 
   return {
-    summary: mapInspectToSummary(inspectDetails, stats),
+    summary: cpuKnown ? summary : { ...summary, cpuPercent: null },
     mounts: mapInspectMounts(inspectDetails.Mounts),
     ports: mapInspectPorts(inspectDetails.NetworkSettings.Ports),
     labels: mapInspectLabels(inspectDetails.Config.Labels),
     inspect: {
       raw: structuredClone(inspectDetails) as Record<string, unknown>,
     },
-    stats: [
+    stats: cpuKnown ? [
       {
         sampledAt: new Date().toISOString(),
         cpuPercent: statSummary.cpuPercent,
         memoryUsageBytes: statSummary.memoryUsageBytes,
         memoryLimitBytes: statSummary.memoryLimitBytes,
       },
-    ],
+    ] : [],
   };
 }
 
@@ -1093,6 +1099,8 @@ export async function createDockerBackend(
     return inFlight;
   }
 
+  const statsSnapshotKey = (details: DockerInspectInfo) => `${details.Id}@${details.State?.StartedAt ?? ""}`;
+
   /** Stats for an inspected container; only a running one is served from the cache. */
   async function getStatsSnapshot(details: DockerInspectInfo): Promise<StatsSnapshotEntry> {
     if (details.State?.Status !== "running") {
@@ -1101,7 +1109,7 @@ export async function createDockerBackend(
       return { stats, sampledAt: Date.now() };
     }
 
-    const key = `${details.Id}@${details.State.StartedAt ?? ""}`;
+    const key = statsSnapshotKey(details);
     const entry = statsSnapshots.get(key);
     if (!entry) {
       return await refreshStatsSnapshot(details.Id, key);
@@ -1281,6 +1289,25 @@ export async function createDockerBackend(
       try {
         const container = docker.getContainer(id);
         const details = (await container.inspect()) as DockerInspectInfo;
+        const key = statsSnapshotKey(details);
+        if (details.State?.Status === "running" && !statsSnapshots.has(key)) {
+          // The full sample makes the daemon wait ~1-2 s for CPU %; answer now from one sample (CPU unknown) and let
+          // the full one land in the cache for the next call. Concurrent /stats calls share that same refresh.
+          const full = refreshStatsSnapshot(details.Id, key);
+          full.catch((error: unknown) => {
+            console.error(`Background stats refresh for ${details.Id} failed:`, error);
+          });
+          try {
+            const oneSample = (await docker.getContainer(details.Id).stats({ stream: false, "one-shot": true })) as DockerStatsSnapshot;
+            return buildContainerDetailsFromInspect(details, oneSample, false);
+          } catch (oneShotError) {
+            // The full sample may still succeed: wait for it rather than fail the page; if it fails too, report the first error.
+            const fallback = await full.catch(() => {
+              throw oneShotError;
+            });
+            return buildContainerDetailsFromInspect(details, fallback.stats);
+          }
+        }
         const { stats } = await getStatsSnapshot(details);
         return buildContainerDetailsFromInspect(details, stats);
       } catch (error) {

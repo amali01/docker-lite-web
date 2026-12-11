@@ -36,11 +36,12 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
   const samples = history.length > 0 ? history : stats;
   const latest = samples.at(-1) ?? null;
   const peakCpuPercent = Math.max(...samples.map((sample) => sample.cpuPercent), 0);
+  const cpuPercent = latest?.cpuPercent ?? summary.cpuPercent;
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <ContainerStatsMiniChart label="CPU" value={`${latest?.cpuPercent ?? summary.cpuPercent ?? 0}%`} percent={latest?.cpuPercent ?? summary.cpuPercent} />
+        <ContainerStatsMiniChart label="CPU" value={cpuPercent === null ? "—" : `${cpuPercent}%`} percent={cpuPercent} />
         <ContainerStatsMiniChart label="Memory" value={latest ? formatBytes(latest.memoryUsageBytes) : summary.memUsage ?? "—"} percent={summary.memPercent} tone="warning" />
         <ContainerStatsMiniChart label="Network I/O" value={summary.netIO ?? "—"} />
         <ContainerStatsMiniChart label="Block I/O" value={summary.blockIO ?? "—"} />

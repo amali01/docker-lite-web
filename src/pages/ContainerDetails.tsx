@@ -24,13 +24,9 @@ export default function ContainerDetails() {
   const inspectQuery = useContainerInspect(containerId);
   const statsQuery = useContainerStats(containerId);
 
-  const isLoading =
-    detailsQuery.isLoading ||
-    detailsQuery.isPending ||
-    inspectQuery.isLoading ||
-    inspectQuery.isPending ||
-    statsQuery.isLoading ||
-    statsQuery.isPending;
+  // Not gated on statsQuery: a running container's first stats call takes the daemon 1-2 s, and the
+  // Stats tab falls back to details.stats until it lands.
+  const isLoading = detailsQuery.isLoading || detailsQuery.isPending || inspectQuery.isLoading || inspectQuery.isPending;
 
   if (engineQuery.error || detailsQuery.error || inspectQuery.error || statsQuery.error) {
     return (

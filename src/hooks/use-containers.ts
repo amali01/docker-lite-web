@@ -32,6 +32,8 @@ export function useContainers() {
   });
 }
 
+const CPU_PENDING_REFETCH_MS = 1500;
+
 export function useContainerDetails(containerId?: string) {
   const engineQuery = useEngineInfo();
   const selectedEngineId = engineQuery.data?.selectedEngineId ?? null;
@@ -40,6 +42,15 @@ export function useContainerDetails(containerId?: string) {
     queryKey: [...containerDetailsQueryKey, selectedEngineId, containerId ?? null] as const,
     queryFn: () => getContainerDetails(containerId ?? ""),
     enabled: Boolean(selectedEngineId && containerId),
+    // A first view of a running container comes back before the server has CPU % (it needs two samples ~1 s apart).
+    // shortcut: keeps polling while a container's stats call keeps failing; cap the attempts if that shows up.
+    // A failed refetch keeps the old data, so without the status check a removed container would be polled forever.
+    refetchInterval: (query) =>
+      query.state.status !== "error" &&
+      query.state.data?.summary.status === "running" &&
+      query.state.data.summary.cpuPercent === null
+        ? CPU_PENDING_REFETCH_MS
+        : false,
   });
 }
 

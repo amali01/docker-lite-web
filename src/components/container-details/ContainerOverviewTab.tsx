@@ -20,7 +20,7 @@ export function ContainerOverviewTab({ details, onAction }: ContainerOverviewTab
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <ContainerStatsMiniChart label="CPU" value={`${summary.cpuPercent ?? 0}%`} percent={summary.cpuPercent} />
+        <ContainerStatsMiniChart label="CPU" value={summary.cpuPercent === null ? "—" : `${summary.cpuPercent}%`} percent={summary.cpuPercent} />
         <ContainerStatsMiniChart label="Memory" value={summary.memUsage ?? "—"} percent={summary.memPercent} tone="warning" />
         <ContainerStatsMiniChart label="Network I/O" value={summary.netIO ?? "—"} />
         <ContainerStatsMiniChart label="Block I/O" value={summary.blockIO ?? "—"} />
