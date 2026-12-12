@@ -116,7 +116,12 @@ export class EngineManager {
     promise
       .then((backend) => {
         if (this.backendPromise !== promise) return;
-        this.monitors = new ContainerMonitors(backend, this.targetStore.filePath, this.currentTargetId);
+        this.monitors = new ContainerMonitors(
+          backend,
+          this.targetStore.filePath,
+          // Mock container ids are not the real engine's: sharing one rules file makes each mode delete the other's rules.
+          process.env.DOCKLITE_ADAPTER === "mock" ? "mock:" + this.currentTargetId : this.currentTargetId,
+        );
         backend.monitoring = this.monitors;
       })
       .catch(() => {

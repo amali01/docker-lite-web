@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -67,6 +68,20 @@ describe("EngineManager (testable without the DockerBackend facade)", () => {
     await first.selectTarget(remote.id);
     const restarted = new EngineManager(targets, undefined, new EngineTargetStore({ filePath }));
     expect((await restarted.getEngineInfo()).selectedEngineId).toBe(remote.id);
+  });
+
+  it("leaves the real engine's saved log watches alone in mock mode", async () => {
+    vi.stubEnv("DOCKLITE_ADAPTER", "mock");
+    const dir = await mkdtemp(join(tmpdir(), "docklite-rules-"));
+    const filePath = join(dir, "targets.json");
+    const realRules = filePath + "." + createHash("sha256").update("system").digest("hex").slice(0, 24) + ".monitors.json";
+    const saved = JSON.stringify([{ id: "a-real-container-id", patterns: ["panic"] }]);
+    await writeFile(realRules, saved);
+    const manager = new EngineManager(getDefaultEngineTargets(), undefined, new EngineTargetStore({ filePath }));
+    await manager.getActiveBackend();
+    // Long enough for a watch on an unknown container to be dropped and the file rewritten.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await readFile(realRules, "utf8")).toBe(saved);
   });
 
   it("falls back to the built-in target for an unknown persisted id", async () => {
