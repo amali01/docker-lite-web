@@ -81,6 +81,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
   const { rowEntries, expandedGroups, toggleGroup, groupSelectionState } = useResourceGroups({
     persistenceKey: "docklite-groups:" + engineQuery.data?.selectedEngineId + ":" + dashboard,
     items: rows,
+    all: filtered,
     getProject: projectOf,
     getId: idOf,
     selectedIds: selection.selectedIds,

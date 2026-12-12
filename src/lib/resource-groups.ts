@@ -23,7 +23,17 @@ export { inferComposeProjectFromName };
  * one member collapses into a single group row at the position of its first
  * member; everything else stays a flat item row.
  */
-export function buildResourceRowEntries<T>(items: T[], getProject: (item: T) => string | null): ResourceRowEntry<T>[] {
+export function buildResourceRowEntries<T>(
+  items: T[],
+  getProject: (item: T) => string | null,
+  // The whole list when `items` is one page of it, so a project split across pages still groups.
+  all: T[] = items,
+): ResourceRowEntry<T>[] {
+  const sizes = new Map<string, number>();
+  for (const item of all) {
+    const project = getProject(item);
+    if (project) sizes.set(project, (sizes.get(project) ?? 0) + 1);
+  }
   const composeGroups = new Map<string, T[]>();
 
   for (const item of items) {
@@ -42,7 +52,7 @@ export function buildResourceRowEntries<T>(items: T[], getProject: (item: T) => 
   for (const item of items) {
     const project = getProject(item);
 
-    if (project && (composeGroups.get(project)?.length ?? 0) > 1) {
+    if (project && (sizes.get(project) ?? 0) > 1) {
       if (!seenGroups.has(project)) {
         entries.push({ type: "group", project, items: composeGroups.get(project)! });
         seenGroups.add(project);
@@ -79,18 +89,20 @@ export interface UseResourceGroupsResult<T> {
  */
 export function useResourceGroups<T>({
   items,
+  all,
   getProject,
   getId,
   selectedIds,
   persistenceKey,
 }: {
   items: T[];
+  all?: T[];
   getProject: (item: T) => string | null;
   getId: (item: T) => string;
   selectedIds: string[];
   persistenceKey?: string;
 }): UseResourceGroupsResult<T> {
-  const rowEntries = useMemo(() => buildResourceRowEntries(items, getProject), [items, getProject]);
+  const rowEntries = useMemo(() => buildResourceRowEntries(items, getProject, all), [items, getProject, all]);
 
   const visibleGroupIds = useMemo(
     () =>

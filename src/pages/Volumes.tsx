@@ -179,6 +179,7 @@ export default function Volumes() {
       {rows.length ? (
         <ResourceTable
           items={rows}
+          all={filtered}
           getId={identify}
           name={label}
           getProject={projectOf}

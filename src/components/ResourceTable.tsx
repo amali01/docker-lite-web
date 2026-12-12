@@ -7,6 +7,7 @@ import type { useTableSelection } from "@/hooks/use-table-selection";
 
 interface Props<T> {
   items: T[];
+  all?: T[];
   selection: ReturnType<typeof useTableSelection>;
   getId: (item: T) => string;
   getProject: (item: T) => string | null;
@@ -20,6 +21,7 @@ interface Props<T> {
 }
 export function ResourceTable<T>({
   items,
+  all,
   selection,
   getId,
   getProject,
@@ -33,6 +35,7 @@ export function ResourceTable<T>({
 }: Props<T>) {
   const { rowEntries, expandedGroups, toggleGroup, groupSelectionState } = useResourceGroups({
     items,
+    all,
     getId,
     getProject,
     selectedIds: selection.selectedIds,

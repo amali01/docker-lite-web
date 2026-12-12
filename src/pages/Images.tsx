@@ -199,6 +199,7 @@ export default function Images() {
       {rows.length ? (
         <ResourceTable
           items={rows}
+          all={filtered}
           getId={identify}
           name={label}
           getProject={projectOf}

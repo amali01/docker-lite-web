@@ -22,6 +22,15 @@ describe("buildResourceRowEntries", () => {
     expect(entries).toEqual([{ type: "item", item: { id: "1", name: "myapp-db" } }]);
   });
 
+  it("groups the one member on this page of a project that continues on another page", () => {
+    const all: Item[] = [
+      { id: "1", name: "myapp-db-1" },
+      { id: "2", name: "myapp-web-1" },
+    ];
+    const entries = buildResourceRowEntries([all[0]], project, all);
+    expect(entries).toEqual([{ type: "group", project: "myapp", items: [all[0]] }]);
+  });
+
   it("collapses two members of one project into a single group row", () => {
     const items: Item[] = [
       { id: "1", name: "myapp-db-1" },

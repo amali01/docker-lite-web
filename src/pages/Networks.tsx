@@ -178,6 +178,7 @@ export default function Networks() {
       {rows.length ? (
         <ResourceTable
           items={rows}
+          all={filtered}
           getId={identify}
           name={label}
           getProject={projectOf}
