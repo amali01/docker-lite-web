@@ -90,10 +90,15 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
       if (!req.get("Accept-Encoding") || !file.startsWith(assetsPrefix)) return next();
       const encoding = req.acceptsEncodings("br", "gzip", "identity");
       if (encoding !== "br" && encoding !== "gzip") return next();
-      const compressed = file + (encoding === "br" ? ".br" : ".gz");
-      if (!existsSync(compressed)) return next();
+      const suffix = encoding === "br" ? ".br" : ".gz";
+      if (!existsSync(file + suffix)) return next();
       res.type(file.endsWith(".css") ? "css" : "js").set("Content-Encoding", encoding);
-      res.sendFile(compressed, { maxAge: "1y", immutable: true });
+      // Relative to root: an absolute path through a dot directory (~/.local) is refused as a dotfile.
+      res.sendFile(req.path.slice(1) + suffix, {
+        root: staticDir,
+        maxAge: "1y",
+        immutable: true,
+      });
     });
     app.use(
       express.static(staticDir, {
@@ -107,7 +112,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
     );
     app.get(/^(?!\/api\/).*/, (_request, response) => {
       response.setHeader("Cache-Control", "no-cache");
-      response.sendFile(indexHtmlPath);
+      response.sendFile("index.html", { root: staticDir });
     });
   }
 

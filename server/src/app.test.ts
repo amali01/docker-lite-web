@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { gzipSync } from "node:zlib";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -878,14 +879,26 @@ describe("static asset caching", () => {
     process.env.DOCKLITE_ADAPTER = "mock";
     const staticRoot = await mkdtemp(join(tmpdir(), "docklite-static-test-"));
     tmpDirs.push(staticRoot);
-    const staticDir = join(staticRoot, "dist");
+    // Under a dot directory, like the installed app in ~/.local/share/docklite.
+    const staticDir = join(staticRoot, ".local", "dist");
     await mkdir(join(staticDir, "assets"), { recursive: true });
     await writeFile(join(staticDir, "assets", "app-abc123.js"), "console.log('app');");
+    await writeFile(join(staticDir, "assets", "app-abc123.js.gz"), gzipSync("console.log('app');"));
     await writeFile(join(staticDir, "index.html"), "<!doctype html><title>DockLite</title>");
     const { app, dir } = await createTestApp({ sameOriginMode: true, staticDir });
     tmpDirs.push(dir);
     return app;
   }
+
+  it("serves the compressed copy of a script from an install under a dot directory", async () => {
+    const app = await setupStaticApp();
+
+    const response = await request(app).get("/assets/app-abc123.js").set("Accept-Encoding", "gzip");
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-encoding"]).toBe("gzip");
+    expect(response.text).toBe("console.log('app');");
+  });
 
   it("serves fingerprinted assets as immutable for a year", async () => {
     const app = await setupStaticApp();

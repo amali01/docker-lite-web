@@ -204,3 +204,7 @@ a skill.
   (`resolveBackend` in `src/lib/api/client.ts`); compare backends only through
   it, never as raw base-URL strings — "", "/" and "/prefix" resolve against the
   page origin.
+- Serve built files with `sendFile(relativePath, { root: staticDir })`, never an
+  absolute path: the installed app lives under `~/.local`, and `send` refuses an
+  absolute path that passes through a dot directory, so every script and style
+  returns 500 and the page is blank. Tests in a plain temp dir do not catch it.
