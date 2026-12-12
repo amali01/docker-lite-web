@@ -11,6 +11,7 @@ test("manages engine targets from settings", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Engine Targets" })).toBeVisible();
 
+  await page.getByText("Configure a new engine").click();
   await page.getByRole("textbox", { name: /^Label$/ }).fill(targetName);
   await page.getByRole("textbox", { name: /^Host$/ }).fill("playwright.example.internal");
   await page.getByRole("textbox", { name: /^Username$/ }).fill("ops");

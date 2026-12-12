@@ -17,7 +17,7 @@ test("opens container details and switches across key tabs", async ({ page }) =>
 
   await page.getByRole("tab", { name: "Inspect" }).click();
   await expect(page.getByText("Inspect JSON")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy full JSON" })).toBeVisible();
   await expect(page.getByText('"Image": "nginx:alpine"')).toBeVisible();
 
   await page.getByRole("tab", { name: "Stats" }).click();

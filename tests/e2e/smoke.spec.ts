@@ -7,12 +7,12 @@ test("loads dashboard and performs a safe container mutation", async ({ page }) 
 
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Containers" }).click();
+  await page.getByRole("link", { name: "Containers", exact: true }).click();
 
-  await expect(page.getByText("postgres-db")).toBeVisible();
+  await expect(page.getByText("worker-queue")).toBeVisible();
 
-  const postgresRow = page.locator("tr", { hasText: "postgres-db" });
-  await postgresRow.getByTitle("Start").click();
+  const workerRow = page.locator("tr", { hasText: "worker-queue" });
+  await workerRow.getByRole("button", { name: "Start container worker-queue", exact: true }).click();
 
-  await expect(page.getByText("Started postgres-db")).toBeVisible();
+  await expect(page.getByText("Started worker-queue")).toBeVisible();
 });
