@@ -61,12 +61,13 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
 
   app.use("/api/auth", createAuthRouter(auth));
   app.use("/api/engine", auth.requireAuth(), createEngineRouter(engine));
+  // Before the containers mount: its requireAuth would spend the single-use stream ticket first.
+  app.use("/api", createLogsRouter(resolveBackend, auth));
   app.use("/api/containers", auth.requireAuth(), createContainersRouter(resolveBackend));
   app.use("/api/images", auth.requireAuth(), createImagesRouter(resolveBackend));
   app.use("/api/volumes", auth.requireAuth(), createVolumesRouter(resolveBackend));
   app.use("/api/networks", auth.requireAuth(), createNetworksRouter(resolveBackend));
   app.use("/api/client-errors", auth.requireAuth(), createClientErrorsRouter());
-  app.use("/api", createLogsRouter(resolveBackend, auth));
 
   // Quit the app: stop the background server on the user's request. Auth-gated —
   // any caller that can authenticate here already has full Docker control, so

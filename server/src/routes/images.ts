@@ -48,7 +48,7 @@ export function createImagesRouter(resolveBackend: BackendResolver) {
     try {
       const backend = await resolveBackend(request.get("X-DockLite-Engine"));
       const approval = z
-        .object({ tag: z.string().min(1).optional(), tags: z.array(z.string()).optional() })
+        .strictObject({ tag: z.string().min(1).optional(), tags: z.array(z.string()).optional() })
         .optional()
         .parse(request.body);
       await backend.removeImage(request.params.id, approval?.tag, approval?.tags);

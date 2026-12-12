@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -124,6 +125,44 @@ describe("DockLite backend app", () => {
     await drainBackends();
     await Promise.all(tmpDirs.map((dir) => rm(dir, { recursive: true, force: true })));
     tmpDirs.length = 0;
+  });
+
+  it("opens the live log stream with a single-use ticket when login is required", async () => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const { app, dir } = await createTestApp();
+    tmpDirs.push(dir);
+    const api = await createAuthenticatedApi(app);
+    const [{ id }] = (await api.get("/api/containers")).body;
+    const { ticket } = (await api.post("/api/auth/stream-ticket")).body;
+    const server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No test port");
+    const stream = new AbortController();
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/api/containers/${id}/logs/stream?ticket=${encodeURIComponent(ticket)}`,
+        { signal: stream.signal },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/event-stream");
+    } finally {
+      stream.abort();
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it("refuses an image removal with an unknown field instead of deleting the whole image", async () => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const { app, dir } = await createTestApp();
+    tmpDirs.push(dir);
+    const api = await createAuthenticatedApi(app);
+    const [{ id }] = (await api.get("/api/images")).body;
+    const response = await api.delete("/api/images/" + encodeURIComponent(id)).send({ tagName: "one:v1" });
+    expect(response.status).toBe(400);
+    const after = (await api.get("/api/images")).body.map((image: { id: string }) => image.id);
+    expect(after).toContain(id);
   });
 
   it("requires auth for client error reports, then accepts one", async () => {
