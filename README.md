@@ -181,6 +181,16 @@ expose them deliberately; see the comments at the top of `docker-compose.yml`.
 - Multiple engine targets (local socket and SSH), switchable from the UI
 - In-app **Quit**, and a **mock backend** mode for smoke tests and UI development
 
+### Container monitoring
+
+On Dashboard or Containers, click an empty part of a container row or the activity icon beside its ID to open **Monitoring options**. The container name still opens full details.
+
+**Auto-restart** edits Docker’s restart policy. Choose Off, On failure (with a retry limit), Unless stopped or Always, then apply the change. Docker manages restarts even when DockLite is closed. For Compose workloads, also update your Compose file to retain the policy when the container is recreated.
+
+**Monitor logs** watches new output on the selected engine. Enter up to 12 comma-separated phrases of at most 80 characters each. Save to start monitoring. Matches ignore case and count once per line. The row shows the count and the panel shows the last pattern and time. To try it with the mock engine, watch `heartbeat` on a running container.
+
+The server watches up to 64 containers per engine. It stores rules by target and container ID beside the engine targets file. Avoid entering secrets as patterns. Counts stay in memory and reset when watches restart. Closing the browser leaves monitoring active. Switching engines or stopping the server stops the stream. When DockLite reconnects it follows new output without replaying missed lines. Recreated containers have new IDs and need new rules.
+
 ---
 
 ## Develop

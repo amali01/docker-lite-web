@@ -84,6 +84,8 @@ Important constraint:
 - [`server/src/engine-manager.ts`](../server/src/engine-manager.ts): engine target registry and per-request backend resolution
 - [`server/src/docker/client.ts`](../server/src/docker/client.ts): real Docker adapter and mock adapter
 - [`server/src/routes/engine.ts`](../server/src/routes/engine.ts): engine info and target selection routes
+- [`src/components/MonitoringRow.tsx`](../src/components/MonitoringRow.tsx) edits restart policy and log watches in the inventory.
+- [`server/src/monitoring.ts`](../server/src/monitoring.ts) owns active-engine log watches, persisted patterns and match counts.
 - [`server/src/routes/containers.ts`](../server/src/routes/containers.ts): container and compose routes
 - [`server/src/routes/logs.ts`](../server/src/routes/logs.ts): SSE log streaming
 - [`server/src/routes/images.ts`](../server/src/routes/images.ts): image routes
@@ -113,7 +115,7 @@ Important constraint:
 
 ### Containers
 
-- Lists containers from the backend
+- Dashboard and Containers share a paged inventory. Project actions use Docker Compose labels and check the membership shown to the user.
 - Supports run, start, stop, restart, remove, and compose-group start/stop/remove
 - Streams logs over SSE
 - Opens an interactive shell over WebSocket when the container is running
@@ -121,7 +123,7 @@ Important constraint:
 
 ### Images, Volumes, Networks
 
-- Images: list, pull, remove
+- Images: list all tags, pull with progress, remove one of several tags or the image
 - Volumes: list, create, remove
 - Networks: list, create, remove
 - Mock mode supports the same surface area with in-memory fixture state
@@ -139,11 +141,11 @@ Important constraint:
 - No build progress UI
 - No Docker events stream
 - No Compose project inspect/details view (container inspect exists; compose is still group actions only)
-- No confirmation dialogs on destructive resource actions (container/image/volume/network remove); Quit and the require-login toggle are confirmed
+- Confirmations show the affected resources. Resource requests carry a revision of the selected backend.
 
-### UX Gaps
+### UX follow-up
 
-- Some actions still use legacy wording and lightweight optimistic toasts
+- Check the responsive workflows on physical devices and with a screen reader.
 - Disconnected and permission states exist, but the diagnostics are still basic
 - Terminal behavior is functional but not yet deeply productized
 
@@ -156,9 +158,9 @@ Important constraint:
 
 Current automated coverage includes:
 
-- Frontend unit tests (80 tests across 15 files): Dashboard, Containers, container details, Settings, auth, logs, status badge, sidebar, and fixtures
-- Backend unit tests (84 tests across 11 files): routes, adapters, auth config/middleware, and runtime config, all in mock mode
-- Five Playwright specs: auth, engine targets, settings and resources, container details, and a smoke path
+- Frontend tests cover the shell, pages, hooks, logs, confirmations and resource selection.
+- Backend tests cover routes, adapters, authentication, engine revisions and stale project membership.
+- Playwright covers auth, engine targets, resources, detail tabs, responsive actions, failure isolation and stack scope.
 
 Important caveat:
 
@@ -167,7 +169,7 @@ Important caveat:
 ## Suggested Near-Term Work
 
 1. Add an inspect/details flow for Compose projects (containers already have one).
-2. Improve destructive-action confirmations and mutation disabled states.
+2. Repeat the daemon benchmark on disposable local and remote targets.
 3. Clean up test noise around `xterm` in jsdom.
 4. Reduce the large frontend bundle with route or feature-level code splitting.
 5. Broaden Playwright coverage against a real Docker daemon, not just the mock backend.
