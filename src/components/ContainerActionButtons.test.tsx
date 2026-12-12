@@ -34,8 +34,8 @@ describe("ContainerActionButtons", () => {
     );
 
     expect(screen.getByRole("link", { name: "View details for nginx-proxy" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Stop container nginx-proxy" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh container nginx-proxy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop container nginx-proxy" })).toHaveClass("text-destructive");
+    expect(screen.getByRole("button", { name: "Pull and recreate container nginx-proxy" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restart container nginx-proxy" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "View logs for nginx-proxy" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open terminal for nginx-proxy" })).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("ContainerActionButtons", () => {
     expect(onAction).toHaveBeenCalledExactlyOnceWith("remove", runningContainer);
 
     onAction.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh container nginx-proxy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pull and recreate container nginx-proxy" }));
     expect(onAction).toHaveBeenCalledExactlyOnceWith("rebuild", runningContainer);
   });
 

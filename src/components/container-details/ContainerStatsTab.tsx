@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Activity, Clock3 } from "lucide-react";
 import { ContainerStatsMiniChart } from "@/components/container-details/ContainerStatsMiniChart";
 import { STATS_POLL_INTERVAL_MS, useContainerStatsHistory } from "@/hooks/use-containers";
@@ -32,7 +33,8 @@ function formatBytes(value: number | null) {
 export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
   // Polling lives with this component: mounted only while the Stats tab is the
   // selected tab, so leaving the tab stops the calls.
-  const history = useContainerStatsHistory(summary.id, summary.startedAt);
+  const [failure, setFailure] = useState(false);
+  const history = useContainerStatsHistory(summary.id, summary.startedAt, setFailure);
   const samples = history.length > 0 ? history : stats;
   const latest = samples.at(-1) ?? null;
   const peakCpuPercent = Math.max(...samples.map((sample) => sample.cpuPercent), 0);
@@ -40,9 +42,23 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
 
   return (
     <div className="space-y-4">
+      {failure && (
+        <p role="status" className="text-warning">
+          Stats unavailable. Retrying automatically. Values may be stale.
+        </p>
+      )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <ContainerStatsMiniChart label="CPU" value={cpuPercent === null ? "—" : `${cpuPercent}%`} percent={cpuPercent} />
-        <ContainerStatsMiniChart label="Memory" value={latest ? formatBytes(latest.memoryUsageBytes) : summary.memUsage ?? "—"} percent={summary.memPercent} tone="warning" />
+        <ContainerStatsMiniChart
+          label="CPU"
+          value={cpuPercent === null ? "—" : `${cpuPercent}%`}
+          percent={cpuPercent}
+        />
+        <ContainerStatsMiniChart
+          label="Memory"
+          value={latest ? formatBytes(latest.memoryUsageBytes) : (summary.memUsage ?? "—")}
+          percent={summary.memPercent}
+          tone="warning"
+        />
         <ContainerStatsMiniChart label="Network I/O" value={summary.netIO ?? "—"} />
         <ContainerStatsMiniChart label="Block I/O" value={summary.blockIO ?? "—"} />
       </div>
@@ -57,7 +73,9 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
             <dl className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-md border border-border/70 bg-background/60 px-3 py-2">
                 <dt className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">Sampled At</dt>
-                <dd className="mt-1 font-mono text-sm text-foreground">{latest.sampledAt}</dd>
+                <dd className="mt-1 font-mono text-sm text-foreground">
+                  <time title={latest.sampledAt}>{new Date(latest.sampledAt).toLocaleString()}</time>
+                </dd>
               </div>
               <div className="rounded-md border border-border/70 bg-background/60 px-3 py-2">
                 <dt className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">CPU</dt>
@@ -73,7 +91,9 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
               </div>
             </dl>
           ) : (
-            <p className="font-mono text-sm text-muted-foreground">No live sample is available for this container yet.</p>
+            <p className="font-mono text-sm text-muted-foreground">
+              No live sample is available for this container yet.
+            </p>
           )}
         </section>
 
@@ -100,8 +120,13 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
               </p>
               <div className="space-y-2">
                 {samples.slice(-RECENT_SAMPLE_ROWS).map((sample) => (
-                  <div key={`${sample.sampledAt}-row`} className="rounded-md border border-border/70 bg-background/60 px-3 py-2">
-                    <div className="font-mono text-[11px] text-muted-foreground">{sample.sampledAt}</div>
+                  <div
+                    key={`${sample.sampledAt}-row`}
+                    className="rounded-md border border-border/70 bg-background/60 px-3 py-2"
+                  >
+                    <div className="font-mono text-[11px] text-muted-foreground">
+                      <time title={sample.sampledAt}>{new Date(sample.sampledAt).toLocaleTimeString()}</time>
+                    </div>
                     <div className="mt-1 font-mono text-sm text-foreground">
                       CPU {sample.cpuPercent}% • Memory {formatBytes(sample.memoryUsageBytes)}
                     </div>
@@ -111,8 +136,8 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
             </div>
           ) : (
             <p className="font-mono text-sm text-muted-foreground">
-              Collecting history — {samples.length === 0 ? "no samples" : "one sample"} so far. DockLite takes another every{" "}
-              {POLL_SECONDS}s while this tab is open.
+              Collecting history — {samples.length === 0 ? "no samples" : "one sample"} so far. DockLite takes another
+              every {POLL_SECONDS}s while this tab is open.
             </p>
           )}
         </section>

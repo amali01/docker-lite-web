@@ -13,7 +13,7 @@ export function ContainerDetailsHeader({ container, endpoint }: ContainerDetails
   return (
     <header className="space-y-4 rounded-md border border-border bg-card p-4 sm:p-5">
       <Link
-        to="/containers"
+        to={{ pathname: "/containers", search: sessionStorage.getItem("docklite-list-url") ?? "" }}
         className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="h-3.5 w-3.5" />

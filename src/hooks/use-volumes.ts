@@ -15,7 +15,7 @@ export function useCreateVolume() {
 
 /** Drop a removed volume from the cached list before the refetch settles. */
 export function dropVolumeFromCache(queryClient: QueryClient, volumeName: string) {
-  queryClient.setQueryData<VolumeSummary[]>(volumesQueryKey, (current = []) =>
+  queryClient.setQueriesData<VolumeSummary[]>({ queryKey: volumesQueryKey }, (current = []) =>
     current.filter((volume) => volume.name !== volumeName),
   );
 }

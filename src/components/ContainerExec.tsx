@@ -1,18 +1,23 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { attachStreamTicket, resolveStreamEndpoint } from "@/lib/api/client";
 
 interface ContainerExecProps {
+  mock?: boolean;
   containerId: string;
   containerName: string;
   onClose: () => void;
 }
 
-export function ContainerExec({ containerId, containerName, onClose }: ContainerExecProps) {
+export function ContainerExec({ containerId, containerName, onClose, mock }: ContainerExecProps) {
   const terminalRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
+  const [attempt, reconnect] = useState(0);
+  const [disconnected, setDisconnected] = useState(false);
   useEffect(() => {
+    if (mock) return;
+    let observer: ResizeObserver | undefined;
     if (!terminalRef.current) return;
 
     let closed = false;
@@ -68,6 +73,8 @@ export function ContainerExec({ containerId, containerName, onClose }: Container
       };
 
       ws.onclose = () => {
+        if (closed) return;
+        setDisconnected(true);
         term.write("\r\n\x1b[33m[Terminal connection closed]\x1b[0m\r\n");
       };
 
@@ -93,6 +100,10 @@ export function ContainerExec({ containerId, containerName, onClose }: Container
       };
 
       window.addEventListener("resize", handleResize);
+      if (typeof ResizeObserver !== "undefined" && terminalRef.current) {
+        observer = new ResizeObserver(handleResize);
+        observer.observe(terminalRef.current);
+      }
 
       if (closed) {
         dataSubscription.dispose();
@@ -102,23 +113,25 @@ export function ContainerExec({ containerId, containerName, onClose }: Container
       }
     })().catch(() => {
       if (!closed && terminalRef.current) {
+        setDisconnected(true);
         terminalRef.current.textContent = "Unable to start terminal.";
       }
     });
 
     return () => {
       closed = true;
+      observer?.disconnect();
       window.removeEventListener("resize", handleResize);
       wsRef.current?.close();
       terminal?.dispose();
     };
-  }, [containerId]);
+  }, [containerId, mock, attempt]);
 
   return (
     <div className="flex flex-col h-full bg-black border-t border-border">
       <div className="flex items-center justify-between px-4 py-2 bg-muted/30 border-b border-border">
         <div className="flex items-center gap-2">
-          <div className="h-2 w-2 rounded-full bg-green-500" />
+          <div className={mock || disconnected ? "hidden" : "h-2 w-2 rounded-full bg-green-500"} />
           <span className="font-mono text-sm text-muted-foreground">
             Terminal: <span className="text-foreground">{containerName}</span>
           </span>
@@ -131,7 +144,25 @@ export function ContainerExec({ containerId, containerName, onClose }: Container
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="flex-1 overflow-hidden p-2" ref={terminalRef} />
+      {mock ? (
+        <p className="p-4">Terminal sessions require a live Docker engine. This engine uses demo data.</p>
+      ) : (
+        <>
+          {disconnected && (
+            <button
+              className="p-3 text-link"
+              onClick={() => {
+                setDisconnected(false);
+                terminalRef.current?.replaceChildren();
+                reconnect(attempt + 1);
+              }}
+            >
+              Reconnect terminal
+            </button>
+          )}
+          <div className="flex-1 min-h-0 overflow-hidden p-2" ref={terminalRef} />
+        </>
+      )}
     </div>
   );
 }

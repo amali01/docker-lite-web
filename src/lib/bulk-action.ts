@@ -1,3 +1,4 @@
+import { currentTarget } from "./api/client";
 import { toast } from "sonner";
 
 export interface BulkActionOutcome<T> {
@@ -25,14 +26,22 @@ export function pluralize(count: number, noun: string) {
 export async function runBulkAction<T>(
   items: T[],
   perform: (item: T) => Promise<unknown>,
-  { verb, noun, context }: { verb: string; noun: string; context?: string },
+  {
+    verb,
+    noun,
+    context,
+    onProgress,
+  }: { onProgress?: (done: number) => void; verb: string; noun: string; context?: string },
 ): Promise<BulkActionOutcome<T>> {
+  const target = currentTarget();
   const succeeded: T[] = [];
   const failed: T[] = [];
   let firstMessage: string | null = null;
 
   for (const item of items) {
     try {
+      if (target !== currentTarget()) throw new Error("Engine changed. Review the target before retrying.");
+      onProgress?.(succeeded.length + failed.length + 1);
       await perform(item);
       succeeded.push(item);
     } catch (error) {

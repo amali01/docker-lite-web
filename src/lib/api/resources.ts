@@ -4,6 +4,8 @@ import {
   AuthLoginPayload,
   AuthLoginResponse,
   AuthSessionState,
+  ContainerMonitoring,
+  RestartPolicy,
   ContainerDetails,
   ContainerSummary,
   CreateEngineTargetPayload,
@@ -131,20 +133,43 @@ export function retestEngineTarget(targetId: string) {
   });
 }
 
-export function listContainers() {
-  return apiRequest<ContainerSummary[]>("/api/containers", { auth: true });
+export function listContainers(signal?: AbortSignal) {
+  return apiRequest<ContainerSummary[]>("/api/containers", { auth: true, signal });
 }
 
-export function getContainerDetails(id: string) {
-  return apiRequest<ContainerDetails>(`/api/containers/${encodeURIComponent(id)}`, { auth: true });
+export function getMonitoring(id: string, signal?: AbortSignal) {
+  return apiRequest<ContainerMonitoring>(`/api/containers/${encodeURIComponent(id)}/monitoring`, {
+    auth: true,
+    signal,
+  });
+}
+export type MonitoringChange =
+  | { kind: "policy"; expected: RestartPolicy; policy: RestartPolicy }
+  | { kind: "logs"; expected: string[]; patterns: string[] };
+export function updateMonitoring(id: string, change: MonitoringChange) {
+  return apiRequest<ContainerMonitoring>(`/api/containers/${encodeURIComponent(id)}/monitoring`, {
+    auth: true,
+    method: "PUT",
+    body: JSON.stringify({ id, ...change }),
+  });
 }
 
-export function getContainerInspect(id: string) {
-  return apiRequest<ContainerDetails["inspect"]>(`/api/containers/${encodeURIComponent(id)}/inspect`, { auth: true });
+export function getContainerDetails(id: string, signal?: AbortSignal) {
+  return apiRequest<ContainerDetails>(`/api/containers/${encodeURIComponent(id)}`, { auth: true, signal });
 }
 
-export function getContainerStats(id: string) {
-  return apiRequest<ContainerDetails["stats"]>(`/api/containers/${encodeURIComponent(id)}/stats`, { auth: true });
+export function getContainerInspect(id: string, signal?: AbortSignal) {
+  return apiRequest<ContainerDetails["inspect"]>(`/api/containers/${encodeURIComponent(id)}/inspect`, {
+    auth: true,
+    signal,
+  });
+}
+
+export function getContainerStats(id: string, signal?: AbortSignal) {
+  return apiRequest<ContainerDetails["stats"]>(`/api/containers/${encodeURIComponent(id)}/stats`, {
+    auth: true,
+    signal,
+  });
 }
 
 export function runContainer(payload: RunContainerPayload) {
@@ -190,48 +215,53 @@ export function removeContainer(id: string) {
   });
 }
 
-export function startComposeProject(project: string) {
+export function startComposeProject(project: string, ids?: string[]) {
   return apiRequest<void>(`/api/containers/compose/${encodeURIComponent(project)}/start`, {
     auth: true,
+    body: ids ? JSON.stringify({ ids }) : undefined,
     method: "POST",
   });
 }
 
-export function stopComposeProject(project: string) {
+export function stopComposeProject(project: string, ids?: string[]) {
   return apiRequest<void>(`/api/containers/compose/${encodeURIComponent(project)}/stop`, {
     auth: true,
+    body: ids ? JSON.stringify({ ids }) : undefined,
     method: "POST",
   });
 }
 
-export function removeComposeProject(project: string) {
+export function removeComposeProject(project: string, ids?: string[]) {
   return apiRequest<void>(`/api/containers/compose/${encodeURIComponent(project)}`, {
     auth: true,
+    body: ids ? JSON.stringify({ ids }) : undefined,
     method: "DELETE",
   });
 }
 
-export function listImages() {
-  return apiRequest<ImageSummary[]>("/api/images", { auth: true });
+export function listImages(signal?: AbortSignal) {
+  return apiRequest<ImageSummary[]>("/api/images", { auth: true, signal });
 }
 
-export function pullImage(payload: PullImagePayload) {
+export function pullImage(payload: PullImagePayload, onProgress?: (message: string) => void) {
   return apiRequest<ImageSummary>("/api/images/pull", {
+    onProgress,
     auth: true,
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function removeImage(id: string) {
+export function removeImage(id: string, tags?: string[], tag?: string) {
   return apiRequest<void>(`/api/images/${encodeURIComponent(id)}`, {
+    body: tags ? JSON.stringify({ tags, tag }) : undefined,
     auth: true,
     method: "DELETE",
   });
 }
 
-export function listVolumes() {
-  return apiRequest<VolumeSummary[]>("/api/volumes", { auth: true });
+export function listVolumes(signal?: AbortSignal) {
+  return apiRequest<VolumeSummary[]>("/api/volumes", { auth: true, signal });
 }
 
 export function createVolume(payload: CreateVolumePayload) {
@@ -249,8 +279,8 @@ export function removeVolume(name: string) {
   });
 }
 
-export function listNetworks() {
-  return apiRequest<NetworkSummary[]>("/api/networks", { auth: true });
+export function listNetworks(signal?: AbortSignal) {
+  return apiRequest<NetworkSummary[]>("/api/networks", { auth: true, signal });
 }
 
 export function createNetwork(payload: CreateNetworkPayload) {

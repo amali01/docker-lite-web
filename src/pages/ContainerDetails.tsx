@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiState } from "@/components/ApiState";
 import { ContainerExec } from "@/components/ContainerExec";
 import type { ContainerActionButtonsAction } from "@/components/ContainerActionButtons";
@@ -10,25 +10,31 @@ import { ContainerStatsTab } from "@/components/container-details/ContainerStats
 import { ContainerLogs } from "@/components/ContainerLogs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useContainerActions } from "@/hooks/use-container-actions";
-import { useContainerDetails, useContainerInspect, useContainerStats } from "@/hooks/use-containers";
+import { useContainerDetails } from "@/hooks/use-containers";
 import { useEngineInfo } from "@/hooks/use-engine";
 import type { ContainerSummary } from "@/lib/api/types";
 
 export default function ContainerDetails() {
   const { containerId } = useParams<{ containerId: string }>();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("overview");
-  const { runAction, confirmationDialog } = useContainerActions();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") || "overview";
+  const activeTab = ["logs", "terminal", "inspect", "stats"].includes(tab) ? tab : "overview";
+  function setActiveTab(value: string) {
+    setParams(value === "overview" ? {} : { tab: value }, { replace: true });
+  }
+  function closePanel() {
+    setActiveTab("overview");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus());
+  }
+  const { runAction, busy, confirmationDialog } = useContainerActions();
   const engineQuery = useEngineInfo();
   const detailsQuery = useContainerDetails(containerId);
-  const inspectQuery = useContainerInspect(containerId);
-  const statsQuery = useContainerStats(containerId);
-
-  // Not gated on statsQuery: a running container's first stats call takes the daemon 1-2 s, and the
-  // Stats tab falls back to details.stats until it lands.
-  const isLoading = detailsQuery.isLoading || detailsQuery.isPending || inspectQuery.isLoading || inspectQuery.isPending;
-
-  if (engineQuery.error || detailsQuery.error || inspectQuery.error || statsQuery.error) {
+  const isLoading = detailsQuery.isLoading || detailsQuery.isPending;
+  useEffect(() => {
+    if (detailsQuery.data) document.title = detailsQuery.data.summary.name + " · " + activeTab + " · DockLite";
+  }, [detailsQuery.data, activeTab]);
+  if (engineQuery.error || detailsQuery.error) {
     return (
       <div className="p-4 md:p-6">
         <ApiState
@@ -52,7 +58,10 @@ export default function ContainerDetails() {
   if (!details) {
     return (
       <div className="p-4 md:p-6">
-        <ApiState title="Container not found" description="DockLite could not resolve that container on the selected engine." />
+        <ApiState
+          title="Container not found"
+          description="DockLite could not resolve that container on the selected engine."
+        />
       </div>
     );
   }
@@ -107,19 +116,26 @@ export default function ContainerDetails() {
         <TabsContent value="overview" className="mt-0">
           <ContainerOverviewTab
             details={details}
+            busy={busy.has(details.summary.id)}
+            endpoint={engineQuery.data?.endpoint}
             onAction={(action, container) => void handleAction(action, container)}
           />
         </TabsContent>
         <TabsContent value="logs" className="mt-0">
-          <ContainerLogs containerId={details.summary.id} containerName={details.summary.name} onClose={() => {}} />
+          <ContainerLogs containerId={details.summary.id} containerName={details.summary.name} onClose={closePanel} />
         </TabsContent>
         <TabsContent value="terminal" className="mt-0">
           <div className="h-[32rem] overflow-hidden rounded-md border border-border bg-card">
-            <ContainerExec containerId={details.summary.id} containerName={details.summary.name} onClose={() => {}} />
+            <ContainerExec
+              mock={engineQuery.data?.mock}
+              containerId={details.summary.id}
+              containerName={details.summary.name}
+              onClose={closePanel}
+            />
           </div>
         </TabsContent>
         <TabsContent value="inspect" className="mt-0">
-          <ContainerInspectTab inspect={inspectQuery.data ?? details.inspect} />
+          <ContainerInspectTab inspect={details.inspect} />
         </TabsContent>
         <TabsContent value="stats" className="mt-0">
           <ContainerStatsTab summary={details.summary} stats={details.stats} />

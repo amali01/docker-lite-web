@@ -28,7 +28,7 @@ const authRuntimeState: AuthRuntimeState = {
   tokenBaseUrl:
     typeof window === "undefined"
       ? null
-      : window.localStorage.getItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY) ?? resolveBackend(getApiBaseUrl()),
+      : (window.localStorage.getItem(AUTH_TOKEN_BASE_URL_STORAGE_KEY) ?? resolveBackend(getApiBaseUrl())),
 };
 
 export class ApiClientError extends Error {
@@ -101,13 +101,30 @@ export function setApiBaseUrl(url: string) {
   window.localStorage.setItem(LOCAL_STORAGE_KEY, url.trim().replace(/\/+$/, ""));
 }
 
+// The mounted resource view owns the target for reads, streams and writes.
+let target: { base: string; revision?: string } | undefined;
+export function bindTarget(revision?: string) {
+  target = { base: resolveBackend(getApiBaseUrl()), revision };
+}
+export function currentTarget() {
+  return target;
+}
+
+function expectedEngine() {
+  if (target && target.base !== resolveBackend(getApiBaseUrl())) {
+    throw new Error("Backend changed. Reload before continuing.");
+  }
+  return target?.revision;
+}
+
 type ApiRequestInit = RequestInit & {
   baseUrl?: string;
   auth?: boolean;
+  onProgress?: (message: string) => void;
 };
 
 export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promise<T> {
-  const { baseUrl, auth, headers: callerHeaders, ...rest } = init ?? {};
+  const { baseUrl, auth, onProgress, headers: callerHeaders, ...rest } = init ?? {};
   const includeAuth = auth ?? false;
   // Trimmed once and used for both the fetch and the token check, so they cannot disagree ("/" + "/api" would be "//api").
   const requestBase = (baseUrl ?? getApiBaseUrl()).trim().replace(/\/+$/, "");
@@ -116,19 +133,23 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
   // matching normal fetch-wrapper convention), but the bearer token is applied
   // last so a caller can never silently override or drop it when `auth: true`
   // was requested.
+  const revision = /^\/api\/(containers|volumes|networks|images)(\/|$)/.test(path) ? expectedEngine() : undefined;
   const headers = {
-    Accept: "application/json",
+    ...(revision ? { "X-DockLite-Engine": revision } : {}),
+    Accept: onProgress ? "application/x-ndjson" : "application/json",
     "Content-Type": "application/json",
     ...callerHeaders,
     // Only to the backend that issued it: never to a URL being tested, nor to a
     // backend another tab switched the shared base URL to.
-    ...(includeAuth &&
-    authRuntimeState.token &&
-    authRuntimeState.tokenBaseUrl === resolveBackend(requestBase)
+    ...(includeAuth && authRuntimeState.token && authRuntimeState.tokenBaseUrl === resolveBackend(requestBase)
       ? { Authorization: `Bearer ${authRuntimeState.token}` }
       : {}),
   };
 
+  if (!rest.method || rest.method === "GET") {
+    const deadline = AbortSignal.timeout(25_000);
+    rest.signal = rest.signal ? AbortSignal.any([rest.signal, deadline]) : deadline;
+  }
   const response = await fetch(`${requestBase}${path}`, {
     ...rest,
     headers,
@@ -151,6 +172,7 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
       errorBody?.error?.details,
     );
     error.status = response.status;
+    if (errorBody?.error?.code === "engine_changed") window.dispatchEvent(new Event("docklite:engine-changed"));
     throw error;
   }
 
@@ -158,6 +180,23 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
     return undefined as T;
   }
 
+  if (onProgress && response.body && response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Pull connection closed. Refresh images to check the result.");
+      pending += value;
+      const frames = pending.split("\n");
+      pending = frames.pop() ?? "";
+      for (const frame of frames) {
+        const event: { error?: string; result?: T; message?: string } = JSON.parse(frame);
+        if (event.error) throw new Error(event.error);
+        if (event.result) return event.result;
+        if (event.message) onProgress(event.message);
+      }
+    }
+  }
   return (await response.json()) as T;
 }
 
@@ -182,6 +221,8 @@ export function resolveStreamEndpoint(path: string, transport: "sse" | "websocke
         )
       : httpUrl;
 
+  const revision = expectedEngine();
+  if (revision) url.searchParams.set("engine", revision);
   return url;
 }
 

@@ -12,9 +12,7 @@ import { inferComposeProjectFromName } from "./compose-project";
  * (per-resource skip/label rule) and `getId` (per-resource identity).
  */
 
-export type ResourceRowEntry<T> =
-  | { type: "group"; project: string; items: T[] }
-  | { type: "item"; item: T };
+export type ResourceRowEntry<T> = { type: "group"; project: string; items: T[] } | { type: "item"; item: T };
 
 // Re-exported for existing consumers (`src/pages/*`, tests) — the heuristic
 // itself now lives in `./compose-project`.
@@ -25,17 +23,16 @@ export { inferComposeProjectFromName };
  * one member collapses into a single group row at the position of its first
  * member; everything else stays a flat item row.
  */
-export function buildResourceRowEntries<T>(
-  items: T[],
-  getProject: (item: T) => string | null,
-): ResourceRowEntry<T>[] {
+export function buildResourceRowEntries<T>(items: T[], getProject: (item: T) => string | null): ResourceRowEntry<T>[] {
   const composeGroups = new Map<string, T[]>();
 
   for (const item of items) {
     const project = getProject(item);
 
     if (project) {
-      composeGroups.set(project, [...(composeGroups.get(project) ?? []), item]);
+      const group = composeGroups.get(project);
+      if (group) group.push(item);
+      else composeGroups.set(project, [item]);
     }
   }
 
@@ -85,11 +82,13 @@ export function useResourceGroups<T>({
   getProject,
   getId,
   selectedIds,
+  persistenceKey,
 }: {
   items: T[];
   getProject: (item: T) => string | null;
   getId: (item: T) => string;
   selectedIds: string[];
+  persistenceKey?: string;
 }): UseResourceGroupsResult<T> {
   const rowEntries = useMemo(() => buildResourceRowEntries(items, getProject), [items, getProject]);
 
@@ -102,10 +101,17 @@ export function useResourceGroups<T>({
   );
 
   // Only the user's toggles are state; every visible group defaults to expanded.
-  const [toggledGroups, setToggledGroups] = useState<Record<string, boolean>>({});
+  const [toggledGroups, setToggledGroups] = useState<Record<string, boolean>>(() => {
+    if (!persistenceKey) return {};
+    try {
+      return JSON.parse(sessionStorage.getItem(persistenceKey) || "{}") ?? {};
+    } catch {
+      return {};
+    }
+  });
 
   const visibleToggles = Object.entries(toggledGroups).filter(([groupId]) => visibleGroupIds.includes(groupId));
-  if (visibleToggles.length !== Object.keys(toggledGroups).length) {
+  if (!persistenceKey && visibleToggles.length !== Object.keys(toggledGroups).length) {
     setToggledGroups(Object.fromEntries(visibleToggles));
   }
 
@@ -114,11 +120,15 @@ export function useResourceGroups<T>({
     [visibleGroupIds, toggledGroups],
   );
 
-  const toggleGroup = (project: string) =>
-    setToggledGroups((current) => ({ ...current, [project]: !(current[project] ?? true) }));
+  const toggleGroup = (project: string) => {
+    const next = { ...toggledGroups, [project]: !(toggledGroups[project] ?? true) };
+    setToggledGroups(next);
+    if (persistenceKey) sessionStorage.setItem(persistenceKey, JSON.stringify(next));
+  };
 
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const groupSelectionState = (groupItems: T[]): GroupSelectionState => {
-    const selected = groupItems.filter((item) => selectedIds.includes(getId(item))).length;
+    const selected = groupItems.filter((item) => selectedSet.has(getId(item))).length;
     return {
       allSelected: selected === groupItems.length && groupItems.length > 0,
       partiallySelected: selected > 0 && selected < groupItems.length,

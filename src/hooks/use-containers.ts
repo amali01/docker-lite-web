@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useTargetKey } from "./use-target";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { ContainerStatsSample, ContainerSummary } from "@/lib/api/types";
 import {
@@ -26,10 +27,22 @@ export const containerInspectQueryKey = ["container-inspect"] as const;
 export const containerStatsQueryKey = ["container-stats"] as const;
 
 export function useContainers() {
+  const cpuWaitSince = useRef<number | null>(null);
   return useQuery({
-    queryKey: containersQueryKey,
-    queryFn: listContainers,
-    refetchInterval: 10000,
+    queryKey: useTargetKey(containersQueryKey),
+    queryFn: ({ signal }) => listContainers(signal),
+    staleTime: 2000,
+    refetchOnMount: "always",
+    // Poll faster while a running container still has no CPU figure, but not forever:
+    // one whose stats keep failing would otherwise hold every tab at the fast rate.
+    refetchInterval: (q) => {
+      if (!q.state.data?.some((c) => c.status === "running" && c.cpuPercent === null)) {
+        cpuWaitSince.current = null;
+        return 10000;
+      }
+      cpuWaitSince.current ??= Date.now();
+      return Date.now() - cpuWaitSince.current < 20000 ? 3500 : 10000;
+    },
   });
 }
 
@@ -44,8 +57,8 @@ export function useContainerDetails(containerId?: string) {
   const cpuWait = useRef<{ id: string; since: number } | null>(null);
 
   return useQuery({
-    queryKey: [...containerDetailsQueryKey, selectedEngineId, containerId ?? null] as const,
-    queryFn: () => getContainerDetails(containerId ?? ""),
+    queryKey: useTargetKey([...containerDetailsQueryKey, selectedEngineId, containerId ?? null] as const),
+    queryFn: ({ signal }) => getContainerDetails(containerId ?? "", signal),
     enabled: Boolean(selectedEngineId && containerId),
     // A first view of a running container comes back before the server has CPU % (it needs two samples ~1 s apart),
     // so poll until it arrives. A failed refetch keeps the old data, hence the status check: a removed container
@@ -70,8 +83,8 @@ export function useContainerInspect(containerId?: string) {
   const selectedEngineId = engineQuery.data?.selectedEngineId ?? null;
 
   return useQuery({
-    queryKey: [...containerInspectQueryKey, selectedEngineId, containerId ?? null] as const,
-    queryFn: () => getContainerInspect(containerId ?? ""),
+    queryKey: useTargetKey([...containerInspectQueryKey, selectedEngineId, containerId ?? null] as const),
+    queryFn: ({ signal }) => getContainerInspect(containerId ?? "", signal),
     enabled: Boolean(selectedEngineId && containerId),
   });
 }
@@ -81,8 +94,8 @@ export function useContainerStats(containerId?: string, refetchInterval?: number
   const selectedEngineId = engineQuery.data?.selectedEngineId ?? null;
 
   return useQuery({
-    queryKey: [...containerStatsQueryKey, selectedEngineId, containerId ?? null] as const,
-    queryFn: () => getContainerStats(containerId ?? ""),
+    queryKey: useTargetKey([...containerStatsQueryKey, selectedEngineId, containerId ?? null] as const),
+    queryFn: ({ signal }) => getContainerStats(containerId ?? "", signal),
     enabled: Boolean(selectedEngineId && containerId),
     refetchInterval: refetchInterval ?? false,
   });
@@ -121,8 +134,15 @@ function advanceRun(runs: RunTracker, run: string | undefined): RunTracker {
 
 /** `startedAt` is the run the details report. A restart moves the shown run on whether the details or a polled
  * sample (a restart outside DockLite) report it first, and samples of a replaced run are left out. */
-export function useContainerStatsHistory(containerId?: string, startedAt?: string): ContainerStatsSample[] {
-  const { data: samples } = useContainerStats(containerId, STATS_POLL_INTERVAL_MS);
+export function useContainerStatsHistory(
+  containerId?: string,
+  startedAt?: string,
+  onErrorChange?: (failed: boolean) => void,
+): ContainerStatsSample[] {
+  const { data: samples, isError } = useContainerStats(containerId, STATS_POLL_INTERVAL_MS);
+  useEffect(() => {
+    onErrorChange?.(isError);
+  }, [onErrorChange, isError]);
   const [history, setHistory] = useState<ContainerStatsSample[]>([]);
   const [prevContainerId, setPrevContainerId] = useState(containerId);
   const [prevSamples, setPrevSamples] = useState<ContainerStatsSample[] | undefined>(undefined);
@@ -151,7 +171,8 @@ export function useContainerStatsHistory(containerId?: string, startedAt?: strin
       setHistory((previous) => {
         // By identity, not "newer than the last": a restart may come back with an earlier clock.
         const fresh = samples.filter(
-          (sample) => !previous.some((seen) => seen.sampledAt === sample.sampledAt && seen.startedAt === sample.startedAt),
+          (sample) =>
+            !previous.some((seen) => seen.sampledAt === sample.sampledAt && seen.startedAt === sample.startedAt),
         );
         return fresh.length === 0 ? previous : [...previous, ...fresh].slice(-STATS_HISTORY_LIMIT);
       });
@@ -203,7 +224,9 @@ function createContainerMutation(mutationFn: (id: string) => Promise<unknown>, {
         // would leave the page's polls asking for the removed container. A list fetch from before the removal is
         // cancelled first, or its answer would bring the row back.
         return queryClient.cancelQueries({ queryKey: containersQueryKey }).then(() => {
-          queryClient.setQueryData<ContainerSummary[]>(containersQueryKey, (list) => list?.filter((container) => container.id !== id));
+          queryClient.setQueriesData<ContainerSummary[]>({ queryKey: containersQueryKey }, (list) =>
+            list?.filter((container) => container.id !== id),
+          );
           void invalidateContainerQueries(queryClient, { removed: true });
         });
       },
@@ -211,12 +234,12 @@ function createContainerMutation(mutationFn: (id: string) => Promise<unknown>, {
   };
 }
 
-function createComposeProjectMutation(mutationFn: (project: string) => Promise<void>) {
+function createComposeProjectMutation(mutationFn: (project: string, ids?: string[]) => Promise<void>) {
   return function useComposeProjectMutation() {
     const queryClient = useQueryClient();
     return useMutation({
-      mutationFn,
-      onSuccess: () => invalidateContainerQueries(queryClient),
+      mutationFn: ({ project, ids }: { project: string; ids: string[] }) => mutationFn(project, ids),
+      onSettled: () => invalidateContainerQueries(queryClient),
     });
   };
 }

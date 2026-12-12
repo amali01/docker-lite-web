@@ -9,11 +9,7 @@ import {
   testEngineTarget,
   updateEngineTarget,
 } from "@/lib/api/resources";
-import type {
-  CreateEngineTargetPayload,
-  TestEngineTargetPayload,
-  UpdateEngineTargetPayload,
-} from "@/lib/api/types";
+import type { CreateEngineTargetPayload, TestEngineTargetPayload, UpdateEngineTargetPayload } from "@/lib/api/types";
 
 export const engineQueryKey = ["engine"] as const;
 export const engineTargetsQueryKey = ["engine-targets"] as const;
@@ -22,6 +18,8 @@ export function useEngineInfo() {
   return useQuery({
     queryKey: engineQueryKey,
     queryFn: () => getEngineInfo(),
+    staleTime: 5000,
+    refetchOnWindowFocus: "always",
     refetchInterval: 30000,
   });
 }
@@ -116,10 +114,9 @@ export function useSelectEngineTarget() {
 
   return useMutation({
     mutationFn: selectEngineTarget,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: engineQueryKey });
+    onSuccess: async (engine) => {
+      queryClient.setQueryData(engineQueryKey, engine);
       await queryClient.invalidateQueries({ queryKey: engineTargetsQueryKey });
-      await queryClient.invalidateQueries();
     },
   });
 }

@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { AlertTriangle, LockKeyhole, ShieldCheck, User } from "lucide-react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { AlertTriangle, LockKeyhole, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,6 +8,9 @@ import { useAuthSession, useLogin } from "@/hooks/use-auth";
 import { ApiClientError } from "@/lib/api/client";
 
 export default function Login() {
+  const from: unknown = useLocation().state?.from;
+  const destination =
+    typeof from === "string" && /^\/(?:containers|images|volumes|networks|settings)(?:[/?#]|$)/.test(from) ? from : "/";
   const navigate = useNavigate();
   const authSession = useAuthSession();
   const loginMutation = useLogin();
@@ -18,11 +21,15 @@ export default function Login() {
   const session = authSession.data;
 
   if (authSession.isLoading) {
-    return <div className="flex min-h-screen items-center justify-center font-mono text-sm text-muted-foreground">Checking session…</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center font-mono text-sm text-muted-foreground">
+        Checking session…
+      </div>
+    );
   }
 
   if (session?.authenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={destination} replace />;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -34,7 +41,7 @@ export default function Login() {
         username: username.trim(),
         password,
       });
-      navigate("/", { replace: true });
+      navigate(destination, { replace: true });
     } catch (error) {
       if (error instanceof ApiClientError) {
         setErrorMessage(error.message);
@@ -52,21 +59,17 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-background px-4 py-10">
       <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-md items-center justify-center">
-        <div className="w-full rounded-2xl border border-border bg-card p-6 shadow-xs">
+        <div className="w-full rounded-md border border-border bg-card p-5 sm:p-6">
           <div className="mb-6 flex items-start gap-4">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
+            <img alt="DockLite" src="/docklite-icon.svg" width="36" height="36" className="shrink-0" />
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Admin Login</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Sign in to manage this DockLite instance remotely.
-              </p>
+              <p className="mt-1 text-sm text-muted-foreground">Sign in to manage this DockLite instance.</p>
             </div>
           </div>
 
           {stateMessage ? (
-            <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-900">
+            <div className="mb-4 flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <p>{stateMessage}</p>
             </div>
@@ -102,11 +105,7 @@ export default function Login() {
               </div>
             </div>
 
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={isPending || submitDisabled}
-            >
+            <Button type="submit" className="w-full" disabled={isPending || submitDisabled}>
               {isPending ? "Signing in…" : "Sign in"}
             </Button>
           </form>

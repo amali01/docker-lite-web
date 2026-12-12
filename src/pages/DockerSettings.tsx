@@ -20,11 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  useAuthConfig,
-  useSetLoginRequired,
-  useUpdateCredentials,
-} from "@/hooks/use-auth";
+import { useAuthConfig, useSetLoginRequired, useUpdateCredentials } from "@/hooks/use-auth";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import {
   useCreateEngineTarget,
@@ -100,15 +96,15 @@ function trimOrNull(value: string) {
 
 function getStatusTone(status: EngineTargetHealthStatus | null | undefined) {
   if (status === "healthy") {
-    return "bg-emerald-500/10 text-emerald-700 border-emerald-500/20";
+    return "bg-success/10 text-success border-success/20";
   }
 
   if (status === "degraded") {
-    return "bg-amber-500/10 text-amber-700 border-amber-500/20";
+    return "bg-warning/10 text-warning border-warning/20";
   }
 
   if (status === "unhealthy") {
-    return "bg-rose-500/10 text-rose-700 border-rose-500/20";
+    return "bg-destructive/10 text-destructive border-destructive/20";
   }
 
   return "bg-muted text-muted-foreground border-border";
@@ -418,142 +414,20 @@ export default function DockerSettings() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6 p-4 md:p-6">
+    <div className="settings max-w-5xl space-y-6 p-4 md:p-6">
       <div>
         <h1 className="text-xl font-bold tracking-tight">Settings</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">Configure DockLite backend and Docker Engine access</p>
       </div>
+      <nav className="settings-nav" aria-label="Settings sections">
+        {["Connection", "Engines", "Access", "About"].map((name) => (
+          <a key={name} href={"#" + name.toLowerCase()}>
+            {name}
+          </a>
+        ))}
+      </nav>
 
-      <div className="rounded-md border border-border bg-card p-5">
-        <div className="mb-4 flex items-center gap-2 text-sm font-mono font-semibold">
-          <ShieldCheck className="h-4 w-4 text-primary" />
-          Admin Credentials
-        </div>
-
-        {authConfig ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="secondary">Password login enabled</Badge>
-              {authConfig.defaultCredentialsActive ? (
-                <Badge variant="destructive">Default admin password active</Badge>
-              ) : null}
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <Label htmlFor={adminUsernameId} className="mb-1 block text-xs font-mono text-muted-foreground">
-                  Admin Username
-                </Label>
-                <Input
-                  id={adminUsernameId}
-                  value={adminUsername}
-                  onChange={(event) => setAdminUsername(event.target.value)}
-                  className="h-9 border-border bg-background font-mono text-sm"
-                />
-              </div>
-
-              <div>
-                <Label htmlFor={adminPasswordId} className="mb-1 block text-xs font-mono text-muted-foreground">
-                  Admin Password
-                </Label>
-                <Input
-                  id={adminPasswordId}
-                  type="password"
-                  autoComplete="new-password"
-                  value={adminPassword}
-                  onChange={(event) => setAdminPassword(event.target.value)}
-                  className="h-9 border-border bg-background font-mono text-sm"
-                />
-              </div>
-            </div>
-
-            <p className="text-xs font-mono text-muted-foreground">
-              Updating credentials refreshes the current admin token immediately.
-            </p>
-
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                className="gap-1.5 font-mono text-xs"
-                onClick={() => void handleUpdateCredentials()}
-                disabled={authBusy || !adminUsername.trim() || !adminPassword.trim()}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Update Credentials
-              </Button>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Label htmlFor={loginRequiredId} className="text-sm font-mono">
-                    Require login
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Ask for the admin password before opening DockLite on this device.
-                  </p>
-                </div>
-                <Switch
-                  id={loginRequiredId}
-                  checked={authConfig.loginRequired}
-                  disabled={authBusy || (!authConfig.canDisableLogin && authConfig.loginRequired)}
-                  onCheckedChange={(next) => {
-                    if (next) {
-                      void handleSetLoginRequired(true);
-                    } else {
-                      setConfirmDisableLoginOpen(true);
-                    }
-                  }}
-                />
-              </div>
-
-              {!authConfig.canDisableLogin ? (
-                <p className="text-xs font-mono text-muted-foreground">
-                  Login stays on while DockLite is reachable over the network.
-                </p>
-              ) : !authConfig.loginRequired ? (
-                <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                  <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    Login is off. Anyone who can reach this machine can control Docker and change
-                    these credentials without a password.
-                  </span>
-                </div>
-              ) : null}
-            </div>
-
-            <AlertDialog open={confirmDisableLoginOpen} onOpenChange={setConfirmDisableLoginOpen}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Disable login?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    DockLite will open without a password on this device. Anyone who can reach this
-                    machine will be able to control Docker and change these credentials. Only do this
-                    on a computer you trust.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    onClick={() => void handleSetLoginRequired(false)}
-                  >
-                    Disable login
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        ) : (
-          <div className="text-sm text-muted-foreground">
-            {authConfigQuery.isLoading ? "Loading admin credentials…" : "Unable to load admin credentials."}
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-md border border-border bg-card p-5">
+      <section id="connection" className="rounded-md border border-border bg-card p-5">
         <div className="mb-4 flex items-center gap-2 text-sm font-mono font-semibold">
           <Server className="h-4 w-4 text-primary" />
           DockLite Backend
@@ -648,7 +522,10 @@ export default function DockerSettings() {
                 <Badge variant="outline" className="font-mono text-[11px]">
                   {selectedTarget.source}
                 </Badge>
-                <Badge variant="outline" className={`font-mono text-[11px] ${getStatusTone(selectedTarget.lastHealth?.status)}`}>
+                <Badge
+                  variant="outline"
+                  className={`font-mono text-[11px] ${getStatusTone(selectedTarget.lastHealth?.status)}`}
+                >
                   {selectedTarget.lastHealth?.status ?? "unknown"}
                 </Badge>
               </div>
@@ -671,7 +548,11 @@ export default function DockerSettings() {
                   }
                   toast.success("Connection succeeded");
                 } catch (error) {
-                  if (error instanceof ApiClientError && error.status === 401 && apiBaseUrl.trim().replace(/\/+$/, "") !== getApiBaseUrl().replace(/\/+$/, "")) {
+                  if (
+                    error instanceof ApiClientError &&
+                    error.status === 401 &&
+                    apiBaseUrl.trim().replace(/\/+$/, "") !== getApiBaseUrl().replace(/\/+$/, "")
+                  ) {
                     toast.success("Backend reachable, sign-in required");
                     return;
                   }
@@ -687,7 +568,13 @@ export default function DockerSettings() {
               variant="outline"
               className="gap-1.5 font-mono text-xs"
               onClick={async () => {
+                const last = getApiBaseUrl();
                 setApiBaseUrl(apiBaseUrl);
+                if (last !== getApiBaseUrl()) {
+                  sessionStorage.setItem("docklite.last-backend", last);
+                  window.location.reload();
+                  return;
+                }
                 await queryClient.invalidateQueries();
                 toast.success("Saved backend URL");
               }}
@@ -697,9 +584,9 @@ export default function DockerSettings() {
             </Button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="rounded-md border border-border bg-card p-5">
+      <section id="engines" className="rounded-md border border-border bg-card p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-mono font-semibold">Engine Targets</h2>
@@ -731,7 +618,10 @@ export default function DockerSettings() {
                     <Badge variant="outline" className="font-mono text-[11px]">
                       {target.source}
                     </Badge>
-                    <Badge variant="outline" className={`font-mono text-[11px] ${getStatusTone(target.lastHealth?.status)}`}>
+                    <Badge
+                      variant="outline"
+                      className={`font-mono text-[11px] ${getStatusTone(target.lastHealth?.status)}`}
+                    >
                       {target.lastHealth?.status ?? "unknown"}
                     </Badge>
                   </div>
@@ -791,6 +681,9 @@ export default function DockerSettings() {
                       onClick={() => {
                         setEditingTargetId(target.id);
                         setDraft(createDraftFromTarget(target));
+                        requestAnimationFrame(() =>
+                          document.getElementById("editor")?.scrollIntoView?.({ block: "start" }),
+                        );
                       }}
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -838,10 +731,15 @@ export default function DockerSettings() {
 
         <Separator className="my-5" />
 
-        <div className="space-y-4">
+        <details id="editor" open={isEditing || undefined} className="space-y-4">
+          <summary className="text-link text-sm font-medium py-2">
+            {isEditing ? "Editing engine" : "Configure a new engine"}
+          </summary>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-mono font-semibold">{isEditing ? "Edit Engine Target" : "New Engine Target"}</h3>
+              <h3 className="text-sm font-mono font-semibold">
+                {isEditing ? "Edit Engine Target" : "New Engine Target"}
+              </h3>
               <p className="mt-1 text-xs font-mono text-muted-foreground">
                 {isEditing
                   ? "Only the fields you change are saved. Credential paths, auth mode and TLS mode are never sent back to the browser, so anything left blank keeps its stored value."
@@ -857,9 +755,15 @@ export default function DockerSettings() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <Label htmlFor="target-kind" className="mb-1 block text-xs font-mono text-muted-foreground">Target Type</Label>
+              <Label htmlFor="target-kind" className="mb-1 block text-xs font-mono text-muted-foreground">
+                Target Type
+              </Label>
               <Select value={draft.kind} onValueChange={(value: EngineTargetKind) => updateDraft({ kind: value })}>
-                <SelectTrigger id="target-kind" aria-label="Target Type" className="h-9 border-border bg-background font-mono text-sm">
+                <SelectTrigger
+                  id="target-kind"
+                  aria-label="Target Type"
+                  className="h-9 border-border bg-background font-mono text-sm"
+                >
                   <SelectValue placeholder="Select a target type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -871,19 +775,25 @@ export default function DockerSettings() {
             </div>
 
             <div>
-              <Label htmlFor="target-label" className="mb-1 block text-xs font-mono text-muted-foreground">Label</Label>
+              <Label htmlFor="target-label" className="mb-1 block text-xs font-mono text-muted-foreground">
+                Label
+              </Label>
               <Input
                 id="target-label"
                 value={draft.label}
                 onChange={(event) => updateDraft({ label: event.target.value })}
                 className="h-9 border-border bg-background font-mono text-sm"
-                placeholder={draft.kind === "local" ? "System Docker" : draft.kind === "ssh" ? "Prod Server" : "Staging TLS"}
+                placeholder={
+                  draft.kind === "local" ? "System Docker" : draft.kind === "ssh" ? "Prod Server" : "Staging TLS"
+                }
               />
             </div>
 
             {draft.kind === "local" ? (
               <div className="md:col-span-2">
-                <Label htmlFor="target-socket-path" className="mb-1 block text-xs font-mono text-muted-foreground">Socket Path</Label>
+                <Label htmlFor="target-socket-path" className="mb-1 block text-xs font-mono text-muted-foreground">
+                  Socket Path
+                </Label>
                 <Input
                   id="target-socket-path"
                   value={draft.socketPath}
@@ -897,7 +807,9 @@ export default function DockerSettings() {
             {draft.kind === "ssh" ? (
               <>
                 <div>
-                  <Label htmlFor="target-host" className="mb-1 block text-xs font-mono text-muted-foreground">Host</Label>
+                  <Label htmlFor="target-host" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Host
+                  </Label>
                   <Input
                     id="target-host"
                     value={draft.host}
@@ -907,7 +819,9 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="target-port" className="mb-1 block text-xs font-mono text-muted-foreground">Port</Label>
+                  <Label htmlFor="target-port" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Port
+                  </Label>
                   <Input
                     id="target-port"
                     value={draft.port}
@@ -917,7 +831,9 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="target-username" className="mb-1 block text-xs font-mono text-muted-foreground">Username</Label>
+                  <Label htmlFor="target-username" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Username
+                  </Label>
                   <Input
                     id="target-username"
                     value={draft.username}
@@ -927,12 +843,18 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="target-auth-mode" className="mb-1 block text-xs font-mono text-muted-foreground">Auth Mode</Label>
+                  <Label htmlFor="target-auth-mode" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Auth Mode
+                  </Label>
                   <Select
                     value={draft.authMode}
                     onValueChange={(value: EngineTargetDraft["authMode"]) => updateDraft({ authMode: value })}
                   >
-                    <SelectTrigger id="target-auth-mode" aria-label="Auth Mode" className="h-9 border-border bg-background font-mono text-sm">
+                    <SelectTrigger
+                      id="target-auth-mode"
+                      aria-label="Auth Mode"
+                      className="h-9 border-border bg-background font-mono text-sm"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -944,7 +866,12 @@ export default function DockerSettings() {
                 </div>
                 {draft.authMode === "keyFile" ? (
                   <div className="md:col-span-2">
-                    <Label htmlFor="target-private-key-path" className="mb-1 block text-xs font-mono text-muted-foreground">Private Key Path</Label>
+                    <Label
+                      htmlFor="target-private-key-path"
+                      className="mb-1 block text-xs font-mono text-muted-foreground"
+                    >
+                      Private Key Path
+                    </Label>
                     <Input
                       id="target-private-key-path"
                       value={draft.sshKeyPath}
@@ -955,7 +882,12 @@ export default function DockerSettings() {
                   </div>
                 ) : null}
                 <div>
-                  <Label htmlFor="target-known-hosts-path" className="mb-1 block text-xs font-mono text-muted-foreground">Known Hosts Path</Label>
+                  <Label
+                    htmlFor="target-known-hosts-path"
+                    className="mb-1 block text-xs font-mono text-muted-foreground"
+                  >
+                    Known Hosts Path
+                  </Label>
                   <Input
                     id="target-known-hosts-path"
                     value={draft.knownHostsPath}
@@ -965,7 +897,12 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="target-docker-host-override" className="mb-1 block text-xs font-mono text-muted-foreground">Docker Host Override</Label>
+                  <Label
+                    htmlFor="target-docker-host-override"
+                    className="mb-1 block text-xs font-mono text-muted-foreground"
+                  >
+                    Docker Host Override
+                  </Label>
                   <Input
                     id="target-docker-host-override"
                     value={draft.dockerHostOverride}
@@ -980,7 +917,9 @@ export default function DockerSettings() {
             {draft.kind === "tcpTls" ? (
               <>
                 <div>
-                  <Label htmlFor="target-host" className="mb-1 block text-xs font-mono text-muted-foreground">Host</Label>
+                  <Label htmlFor="target-host" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Host
+                  </Label>
                   <Input
                     id="target-host"
                     value={draft.host}
@@ -990,7 +929,9 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="target-port" className="mb-1 block text-xs font-mono text-muted-foreground">Port</Label>
+                  <Label htmlFor="target-port" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Port
+                  </Label>
                   <Input
                     id="target-port"
                     value={draft.port}
@@ -1000,12 +941,18 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="target-tls-mode" className="mb-1 block text-xs font-mono text-muted-foreground">TLS Mode</Label>
+                  <Label htmlFor="target-tls-mode" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    TLS Mode
+                  </Label>
                   <Select
                     value={draft.tlsMode}
                     onValueChange={(value: EngineTargetDraft["tlsMode"]) => updateDraft({ tlsMode: value })}
                   >
-                    <SelectTrigger id="target-tls-mode" aria-label="TLS Mode" className="h-9 border-border bg-background font-mono text-sm">
+                    <SelectTrigger
+                      id="target-tls-mode"
+                      aria-label="TLS Mode"
+                      className="h-9 border-border bg-background font-mono text-sm"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1016,7 +963,9 @@ export default function DockerSettings() {
                   </Select>
                 </div>
                 <div>
-                  <Label htmlFor="target-server-name" className="mb-1 block text-xs font-mono text-muted-foreground">Server Name</Label>
+                  <Label htmlFor="target-server-name" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    Server Name
+                  </Label>
                   <Input
                     id="target-server-name"
                     value={draft.serverName}
@@ -1026,7 +975,9 @@ export default function DockerSettings() {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <Label htmlFor="target-ca-path" className="mb-1 block text-xs font-mono text-muted-foreground">CA Certificate Path</Label>
+                  <Label htmlFor="target-ca-path" className="mb-1 block text-xs font-mono text-muted-foreground">
+                    CA Certificate Path
+                  </Label>
                   <Input
                     id="target-ca-path"
                     value={draft.caPath}
@@ -1038,7 +989,9 @@ export default function DockerSettings() {
                 {draft.tlsMode === "mtls" ? (
                   <>
                     <div>
-                      <Label htmlFor="target-cert-path" className="mb-1 block text-xs font-mono text-muted-foreground">Client Certificate Path</Label>
+                      <Label htmlFor="target-cert-path" className="mb-1 block text-xs font-mono text-muted-foreground">
+                        Client Certificate Path
+                      </Label>
                       <Input
                         id="target-cert-path"
                         value={draft.certPath}
@@ -1048,7 +1001,12 @@ export default function DockerSettings() {
                       />
                     </div>
                     <div>
-                      <Label htmlFor="target-tls-key-path" className="mb-1 block text-xs font-mono text-muted-foreground">Client Key Path</Label>
+                      <Label
+                        htmlFor="target-tls-key-path"
+                        className="mb-1 block text-xs font-mono text-muted-foreground"
+                      >
+                        Client Key Path
+                      </Label>
                       <Input
                         id="target-tls-key-path"
                         value={draft.tlsKeyPath}
@@ -1064,7 +1022,13 @@ export default function DockerSettings() {
           </div>
 
           <div className="flex flex-wrap gap-2 pt-1">
-            <Button size="sm" variant="outline" className="gap-1.5 font-mono text-xs" disabled={busy} onClick={handleTestTarget}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 font-mono text-xs"
+              disabled={busy}
+              onClick={handleTestTarget}
+            >
               <PlugZap className="h-3.5 w-3.5" />
               Test Target
             </Button>
@@ -1076,10 +1040,137 @@ export default function DockerSettings() {
               Reset
             </Button>
           </div>
-        </div>
-      </div>
+        </details>
+      </section>
 
-      <div className="rounded-md border border-border bg-card p-5">
+      <section id="access" className="rounded-md border border-border bg-card p-5">
+        <div className="mb-4 flex items-center gap-2 text-sm font-mono font-semibold">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          Admin Credentials
+        </div>
+
+        {authConfig ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">{authConfig.loginRequired ? "Login required" : "Local login bypass"}</Badge>
+              {authConfig.defaultCredentialsActive ? (
+                <Badge variant="destructive">Default admin password active</Badge>
+              ) : null}
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <Label htmlFor={adminUsernameId} className="mb-1 block text-xs font-mono text-muted-foreground">
+                  Admin Username
+                </Label>
+                <Input
+                  id={adminUsernameId}
+                  value={adminUsername}
+                  onChange={(event) => setAdminUsername(event.target.value)}
+                  className="h-9 border-border bg-background font-mono text-sm"
+                />
+              </div>
+
+              <div>
+                <Label htmlFor={adminPasswordId} className="mb-1 block text-xs font-mono text-muted-foreground">
+                  Admin Password
+                </Label>
+                <Input
+                  id={adminPasswordId}
+                  type="password"
+                  autoComplete="new-password"
+                  value={adminPassword}
+                  onChange={(event) => setAdminPassword(event.target.value)}
+                  className="h-9 border-border bg-background font-mono text-sm"
+                />
+              </div>
+            </div>
+
+            <p className="text-xs font-mono text-muted-foreground">
+              Updating credentials refreshes the current admin token immediately.
+            </p>
+
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                className="gap-1.5 font-mono text-xs"
+                onClick={() => void handleUpdateCredentials()}
+                disabled={authBusy || !adminUsername.trim() || !adminPassword.trim()}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Update Credentials
+              </Button>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-0.5">
+                  <Label htmlFor={loginRequiredId} className="text-sm font-mono">
+                    Require login
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Ask for the admin password before opening DockLite on this device.
+                  </p>
+                </div>
+                <Switch
+                  id={loginRequiredId}
+                  checked={authConfig.loginRequired}
+                  disabled={authBusy || (!authConfig.canDisableLogin && authConfig.loginRequired)}
+                  onCheckedChange={(next) => {
+                    if (next) {
+                      void handleSetLoginRequired(true);
+                    } else {
+                      setConfirmDisableLoginOpen(true);
+                    }
+                  }}
+                />
+              </div>
+
+              {!authConfig.canDisableLogin ? (
+                <p className="text-xs font-mono text-muted-foreground">
+                  Login stays on while DockLite is reachable over the network.
+                </p>
+              ) : !authConfig.loginRequired ? (
+                <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                  <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Login is off. Anyone who can reach this machine can control Docker and change these credentials
+                    without a password.
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            <AlertDialog open={confirmDisableLoginOpen} onOpenChange={setConfirmDisableLoginOpen}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Disable login?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    DockLite will open without a password on this device. Anyone who can reach this machine will be able
+                    to control Docker and change these credentials. Only do this on a computer you trust.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    onClick={() => void handleSetLoginRequired(false)}
+                  >
+                    Disable login
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        ) : (
+          <div className="text-sm text-muted-foreground">
+            {authConfigQuery.isLoading ? "Loading admin credentials…" : "Unable to load admin credentials."}
+          </div>
+        )}
+      </section>
+      <div id="about" className="rounded-md border border-border bg-card p-5">
         <div className="mb-4 flex items-center gap-2 text-sm font-mono font-semibold">
           <Info className="h-4 w-4 text-primary" />
           About DockLite
@@ -1097,9 +1188,8 @@ export default function DockerSettings() {
             A native Docker GUI for Linux: no Electron shell, no virtual machine.
           </p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Runs in your browser and drives the Docker Engine already on your host through a small
-            local bridge. Manage containers, images, volumes and networks without a multi-gigabyte
-            desktop app humming in the background.
+            Runs in your browser and drives the Docker Engine already on your host through a small local bridge. Manage
+            containers, images, volumes and networks without a multi-gigabyte desktop app humming in the background.
           </p>
         </div>
 
@@ -1113,7 +1203,7 @@ export default function DockerSettings() {
           >
             Project repo
             <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
             </svg>
           </a>
         </div>

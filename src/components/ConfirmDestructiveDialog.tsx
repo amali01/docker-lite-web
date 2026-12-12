@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { TargetLabel } from "@/hooks/use-target";
 import { TriangleAlert } from "lucide-react";
 import {
   AlertDialog,
@@ -61,6 +63,7 @@ interface ConfirmDestructiveDialogProps {
  * restart just teaches people to click through the ones that matter.
  */
 export function ConfirmDestructiveDialog({ request, open, onConfirm, onCancel }: ConfirmDestructiveDialogProps) {
+  const label = useContext(TargetLabel);
   const listed = request?.items.slice(0, MAX_LISTED_ITEMS) ?? [];
   const remaining = (request?.items.length ?? 0) - listed.length;
 
@@ -77,7 +80,10 @@ export function ConfirmDestructiveDialog({ request, open, onConfirm, onCancel }:
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md border-border bg-card">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base">{request.title}</AlertDialogTitle>
-            <AlertDialogDescription>{request.description}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {label && <strong className="block break-all mb-2">Engine · {label}</strong>}
+              {request.description}
+            </AlertDialogDescription>
           </AlertDialogHeader>
 
           <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border bg-background/60 px-3 py-2">
@@ -87,7 +93,16 @@ export function ConfirmDestructiveDialog({ request, open, onConfirm, onCancel }:
               </li>
             ))}
             {remaining > 0 ? (
-              <li className="font-mono text-xs text-muted-foreground">and {remaining} more</li>
+              <li className="font-mono text-xs text-muted-foreground">
+                <details>
+                  <summary>and {remaining} more</summary>
+                  {request.items.slice(MAX_LISTED_ITEMS).map((item, i) => (
+                    <p className="break-all" key={i}>
+                      {item}
+                    </p>
+                  ))}
+                </details>
+              </li>
             ) : null}
           </ul>
 

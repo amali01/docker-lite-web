@@ -22,7 +22,7 @@
     --secondary-foreground: 205 20% 82%;
 
     --muted: 214 22% 13%;
-    --muted-foreground: 205 18% 62%;
+    --muted-foreground: 210 24% 68%;
 
     --accent: 213 90% 51%;
     --accent-foreground: 213 40% 6%;
@@ -37,8 +37,20 @@
     --warning-foreground: 0 0% 0%;
 
     --border: 214 20% 18%;
-    --input: 214 20% 18%;
-    --ring: 213 90% 51%;
+    --input: 214 18% 42%;
+    --ring: 211 95% 72%;
+
+    /* Keep the mark and connectors at brand blue. Small text and filled
+       controls need their own contrast against DockLite's dark surfaces. */
+    color-scheme: dark;
+    --link: #69aeff;
+    --branch: color-mix(in srgb, hsl(var(--primary)) 62%, hsl(var(--card)));
+    --danger-ink: #ff8989;
+    --ink-soft: #a5b6c8;
+    --control-fill: hsl(213 96% 60%);
+    --control-hover: hsl(213 96% 66%);
+    --danger-fill: #be2d37;
+    --curve: cubic-bezier(0.2, 0.8, 0.2, 1);
 
     --radius: 0.375rem;
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, useLocation, Outlet, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppLayout } from "@/components/AppLayout";
@@ -29,10 +29,15 @@ function ReconnectingBanner() {
 }
 
 function ProtectedRoutes() {
+  const location = useLocation();
   const authSession = useAuthSession();
 
   if (authSession.isLoading) {
-    return <div className="flex min-h-screen items-center justify-center font-mono text-sm text-muted-foreground">Checking session…</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center font-mono text-sm text-muted-foreground">
+        Checking session…
+      </div>
+    );
   }
 
   const session = authSession.data;
@@ -66,13 +71,27 @@ function ProtectedRoutes() {
           >
             Retry now
           </button>
+          {localStorage.getItem("docklite.api-base-url") !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                const last = sessionStorage.getItem("docklite.last-backend");
+                if (last) localStorage.setItem("docklite.api-base-url", last);
+                else localStorage.removeItem("docklite.api-base-url");
+                sessionStorage.removeItem("docklite.last-backend");
+                window.location.reload();
+              }}
+            >
+              Restore previous or default backend
+            </button>
+          )}
         </div>
       );
     }
   }
 
   if (!session?.authenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location.pathname + location.search + location.hash }} replace />;
   }
 
   return <Outlet />;

@@ -9,7 +9,9 @@ interface PromptDialogProps {
   label: string;
   placeholder: string;
   confirmLabel: string;
+  pendingLabel?: string;
   pending?: boolean;
+  status?: string;
   onOpenChange: (open: boolean) => void;
   onSubmit: (value: string) => Promise<void> | void;
 }
@@ -20,10 +22,13 @@ export function PromptDialog({
   label,
   placeholder,
   confirmLabel,
+  pendingLabel = "Creating…",
   pending,
+  status,
   onOpenChange,
   onSubmit,
 }: PromptDialogProps) {
+  const [failure, setFailure] = useState("");
   const [value, setValue] = useState("");
   const [prevOpen, setPrevOpen] = useState(open);
 
@@ -31,49 +36,63 @@ export function PromptDialog({
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (!open) {
+      setFailure("");
       setValue("");
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-card border-border max-w-md">
+      <DialogContent aria-describedby={undefined} className="bg-card border-border max-w-md">
         <DialogHeader>
           <DialogTitle className="font-mono text-base">{title}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 pt-2">
+        <form
+          className="space-y-4 pt-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!pending && value.trim())
+              try {
+                await onSubmit(value.trim());
+                onOpenChange(false);
+              } catch (err) {
+                setFailure(err instanceof Error ? err.message : "Please retry.");
+              }
+          }}
+        >
           <div>
-            <label className="text-xs font-mono text-muted-foreground block mb-1.5">{label}</label>
+            <label htmlFor="prompt-value" className="text-xs font-mono text-muted-foreground block mb-1.5">
+              {label}
+            </label>
             <Input
+              id="prompt-value"
               value={value}
               onChange={(event) => setValue(event.target.value)}
               placeholder={placeholder}
               className="bg-background border-border font-mono text-sm"
             />
           </div>
+          {pending && status && <p role="status">{status}</p>}
+          {failure && (
+            <p role="alert" className="text-destructive">
+              {failure}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" className="font-mono text-xs" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
             <Button
+              type="button"
+              variant="outline"
               size="sm"
               className="font-mono text-xs"
-              disabled={!value.trim() || pending}
-              onClick={async () => {
-                try {
-                  await onSubmit(value);
-                  onOpenChange(false);
-                } catch {
-                  // Every caller already shows an error toast and rethrows so we land
-                  // here; keep the dialog open with the typed value instead of closing
-                  // on failure, and don't raise a second toast on top of theirs.
-                }
-              }}
+              onClick={() => onOpenChange(false)}
             >
-              {confirmLabel}
+              Cancel
+            </Button>
+            <Button size="sm" className="font-mono text-xs" disabled={!value.trim() || pending} type="submit">
+              {pending ? pendingLabel : confirmLabel}
             </Button>
           </div>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

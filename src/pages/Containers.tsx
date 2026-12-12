@@ -1,6 +1,9 @@
-import { Fragment, useState } from "react";
-import { Boxes, ChevronDown, ChevronRight, Play, Plus, RotateCcw, Search, Square, Trash2 } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Activity, ArrowUpRight, Box, Play, Plus, RotateCcw, Search, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { MonitoringRow } from "@/components/MonitoringRow";
+import { GroupRow } from "@/components/GroupRow";
 import { ApiState } from "@/components/ApiState";
 import { ContainerActionButtons } from "@/components/ContainerActionButtons";
 import { ContainerNameLink } from "@/components/ContainerNameLink";
@@ -24,63 +27,78 @@ import { describeContainerRemoval, useContainerActions } from "@/hooks/use-conta
 import { useTableSelection } from "@/hooks/use-table-selection";
 import { useEngineInfo } from "@/hooks/use-engine";
 import { ContainerSummary, RunContainerPayload } from "@/lib/api/types";
-import { composeProjectOfContainer } from "@/lib/compose-project";
+import { usePage, useInventoryParams, ReadError } from "@/components/Inventory";
+import { engineHostFromEndpoint } from "@/lib/port-links";
 import { useResourceGroups } from "@/lib/resource-groups";
 
+const EMPTY: ContainerSummary[] = [];
+const projectOf = (c: ContainerSummary) => c.composeProject;
+const idOf = (c: ContainerSummary) => c.id;
 export default function Containers() {
-
-  const [filter, setFilter] = useState("");
-  const [visibilityFilter, setVisibilityFilter] = useState<"all" | "running" | "stopped">("all");
+  return <ContainerInventory />;
+}
+export function ContainerInventory({ dashboard = false }: { dashboard?: boolean }) {
+  const { filter, setFilter, params, update } = useInventoryParams();
+  const status = params.get("status") || "all";
+  const sort = params.get("sort") || (dashboard ? "attention" : "default");
+  const [failures, setFailures] = useState<string[]>([]);
   const [terminalContainer, setTerminalContainer] = useState<ContainerSummary | null>(null);
   const [logsContainer, setLogsContainer] = useState<ContainerSummary | null>(null);
+  const [monitorId, setMonitorId] = useState<string | null>(null);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
   const containersQuery = useContainers();
   const engineQuery = useEngineInfo();
   const runMutation = useRunContainer();
-  const { runAction, runBulk, confirm, confirmationDialog } = useContainerActions();
+  const { runAction, runBulk, busy, progress, confirm, confirmationDialog } = useContainerActions();
   const startComposeProjectMutation = useStartComposeProject();
   const stopComposeProjectMutation = useStopComposeProject();
   const removeComposeProjectMutation = useRemoveComposeProject();
-  const containers = containersQuery.data ?? [];
-  const normalizedFilter = filter.toLowerCase();
-  const filtered = containers.filter((container) => {
-    const matchesVisibility = visibilityFilter === "all" || container.status === visibilityFilter;
-    const matchesText =
-      container.name.toLowerCase().includes(normalizedFilter) ||
-      container.image.toLowerCase().includes(normalizedFilter);
+  const containers = containersQuery.data ?? EMPTY;
 
-    return matchesVisibility && matchesText;
-  });
-  const selection = useTableSelection(filtered.map((container) => container.id));
-  const selectedContainers = containers.filter((container) => selection.selectedIds.includes(container.id));
-  const hasSelection = selection.selectedCount > 0;
-  const { rowEntries, expandedGroups, toggleGroup, groupSelectionState } = useResourceGroups<ContainerSummary>({
-    items: filtered,
-    getProject: composeProjectOfContainer,
-    getId: (container) => container.id,
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const matches = containers.filter(
+      (c) =>
+        (status === "all" || c.status === status) &&
+        (!q ||
+          [c.name, c.image, c.id, c.composeProject, c.composeService, c.ports].some((v) =>
+            v?.toLowerCase().includes(q),
+          )),
+    );
+    const order = { restarting: 0, paused: 1, stopped: 2, running: 3 };
+    if (sort === "name") matches.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === "attention") matches.sort((a, b) => order[a.status] - order[b.status]);
+    if (sort === "cpu" || sort === "memory") {
+      const field = sort === "cpu" ? "cpuPercent" : "memPercent";
+      matches.sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
+    }
+    return matches;
+  }, [containers, filter, status, sort]);
+  const { rows, pager } = usePage(filtered, dashboard ? 8 : 32);
+  const selection = useTableSelection(rows.map(idOf));
+  const selectedContainers = rows.filter((c) => selection.selectedIdSet.has(c.id));
+  const hasSelection = selectedContainers.length > 0;
+  const { rowEntries, expandedGroups, toggleGroup, groupSelectionState } = useResourceGroups({
+    persistenceKey: "docklite-groups:" + engineQuery.data?.selectedEngineId + ":" + dashboard,
+    items: rows,
+    getProject: projectOf,
+    getId: idOf,
     selectedIds: selection.selectedIds,
   });
-
-  if (containersQuery.isLoading) {
-    return (
-      <div className="p-6">
-        <ApiState title="Loading containers" description="DockLite is fetching the current container list." />
-      </div>
-    );
-  }
-
-  if (containersQuery.error) {
-    return (
-      <div className="p-6">
-        <ApiState
-          title="Unable to load containers"
-          description="The backend could not fetch Docker containers. Verify Docker access in Settings."
-        />
-      </div>
-    );
-  }
-
-  const handleAction = async (action: "start" | "stop" | "restart" | "remove" | "logs" | "terminal" | "rebuild", container: ContainerSummary) => {
+  const host = engineHostFromEndpoint(engineQuery.data?.endpoint);
+  const stackPending =
+    startComposeProjectMutation.isPending ||
+    stopComposeProjectMutation.isPending ||
+    removeComposeProjectMutation.isPending;
+  const prefix = dashboard ? "dashboard " : "";
+  const locked = Boolean(
+    engineQuery.data?.connected === false || containersQuery.error || engineQuery.error || stackPending || progress,
+  );
+  const [retry, setRetry] = useState<"start" | "stop" | "restart" | "remove" | null>(null);
+  const handleAction = async (
+    action: "start" | "stop" | "restart" | "remove" | "logs" | "terminal" | "rebuild",
+    container: ContainerSummary,
+  ) => {
     if (action === "logs") {
       setTerminalContainer(null);
       setLogsContainer((current) => (current?.id === container.id ? null : container));
@@ -95,6 +113,7 @@ export default function Containers() {
 
     const succeeded = await runAction(action, container);
 
+    if (succeeded && action === "remove" && terminalContainer?.id === container.id) setTerminalContainer(null);
     if (succeeded && action === "remove" && logsContainer?.id === container.id) {
       setLogsContainer(null);
     }
@@ -115,29 +134,31 @@ export default function Containers() {
     // Removing a stack takes every labelled member in one call, so the
     // confirmation lists them rather than just naming the project.
     const labeledContainers = containers.filter((container) => container.composeProject === project);
+    if (!labeledContainers.length) return;
     if (action === "remove" && !(await confirm(describeContainerRemoval(labeledContainers, project)))) {
       return;
     }
 
     try {
       if (action === "start") {
-        await startComposeProjectMutation.mutateAsync(project);
+        await startComposeProjectMutation.mutateAsync({ project, ids: labeledContainers.map((c) => c.id) });
         toast.success(`Started compose stack ${project}`);
         return;
       }
 
       if (action === "stop") {
-        await stopComposeProjectMutation.mutateAsync(project);
+        await stopComposeProjectMutation.mutateAsync({ project, ids: labeledContainers.map((c) => c.id) });
         toast.success(`Stopped compose stack ${project}`);
         return;
       }
 
-      await removeComposeProjectMutation.mutateAsync(project);
+      await removeComposeProjectMutation.mutateAsync({ project, ids: labeledContainers.map((c) => c.id) });
 
       if (logsContainer && labeledContainers.some((container) => container.id === logsContainer.id)) {
         setLogsContainer(null);
       }
 
+      if (terminalContainer && labeledContainers.some((c) => c.id === terminalContainer.id)) setTerminalContainer(null);
       toast.success(`Deleted compose stack ${project}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Compose stack action failed";
@@ -159,68 +180,204 @@ export default function Containers() {
       return;
     }
 
-    if (action === "remove" && logsContainer && outcome.succeeded.some((container) => container.id === logsContainer.id)) {
+    if (
+      action === "remove" &&
+      logsContainer &&
+      outcome.succeeded.some((container) => container.id === logsContainer.id)
+    ) {
       setLogsContainer(null);
     }
 
-    selection.toggleAll(false);
+    if (action === "remove" && terminalContainer && outcome.succeeded.some((c) => c.id === terminalContainer.id))
+      setTerminalContainer(null);
+    selection.replace(outcome.failed.map((c) => c.id));
+    setFailures(outcome.failed.map((c) => c.name));
+    setRetry(outcome.failed.length ? action : null);
   };
 
-  return (
-    <div className="p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Containers</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {containers.length} total • {containers.filter((container) => container.status === "running").length} running
-          </p>
-        </div>
-        <Button size="sm" className="gap-1.5 font-mono text-xs" onClick={() => setRunDialogOpen(true)}>
-          <Plus className="w-3.5 h-3.5" /> Run Container
-        </Button>
-      </div>
-
-      <div className="flex flex-col gap-3 md:flex-row md:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            placeholder="Filter containers..."
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            className="pl-9 bg-card border-border font-mono text-sm h-9"
+  function row(c: ContainerSummary, nested = false) {
+    const name = c.name.replace(/^\//, "");
+    const projectPrefix = nested && c.composeProject ? c.composeProject + "-" : "";
+    const displayName = name.startsWith(projectPrefix) ? name.slice(projectPrefix.length) || name : name;
+    const stale = c.sampledAt && containersQuery.dataUpdatedAt - Date.parse(c.sampledAt) > 25000;
+    const expanded = monitorId === c.id;
+    const toggle = () => setMonitorId(expanded ? null : c.id);
+    return (
+      <Fragment key={c.id}>
+        <tr
+          className={"container-row" + (nested ? " child" : "")}
+          onClick={(e) => {
+            const target = e.target as Element;
+            if (
+              !e.currentTarget.contains(target) ||
+              target.closest('button, a, input, [role="checkbox"], summary') ||
+              window.getSelection()?.toString()
+            )
+              return;
+            toggle();
+          }}
+        >
+          <td>
+            <Checkbox
+              aria-label={"Select " + prefix + "container " + name}
+              checked={selection.selectedIdSet.has(c.id)}
+              onCheckedChange={(v) => selection.toggleOne(c.id, v === true)}
+            />
+          </td>
+          <td>
+            <ContainerNameLink containerId={c.id} containerName={name} displayName={displayName} />
+            <button
+              type="button"
+              id={"monitor-" + c.id}
+              className="monitor-toggle subline"
+              aria-label={"Monitoring options for " + name}
+              aria-expanded={expanded}
+              title={"Monitoring options · " + c.id}
+              onClick={toggle}
+            >
+              <Activity size={13} aria-hidden />
+              <span>{c.id.slice(0, 12)}</span>
+            </button>
+            {c.watch && (
+              <button className="watch-summary" type="button" onClick={toggle}>
+                {c.watch.state === "watching"
+                  ? c.watch.matches
+                    ? c.watch.matches + " matches"
+                    : "Watching"
+                  : c.watch.state}
+              </button>
+            )}
+            <span className="phone-status">
+              <StatusBadge status={c.status} />
+            </span>
+          </td>
+          <td className="image-col">
+            <div className="line-clamp-2 text-xs" title={c.image}>
+              {c.image}
+            </div>
+          </td>
+          <td className="state-col">
+            <StatusBadge status={c.status} />
+            <span className="subline" title={c.state}>
+              {c.state}
+            </span>
+          </td>
+          <td className="usage-col" title={c.sampledAt}>
+            {c.cpuPercent == null ? "—" : c.cpuPercent + "%"}
+            {stale && <span className="subline">Stale</span>}
+          </td>
+          <td className="usage-col" title={c.memUsage ?? "Unknown"}>
+            <MemoryUsage container={c} />
+          </td>
+          <td className="io-col">
+            <NetworkUsage value={c.netIO} />
+          </td>
+          <td className="ports-col">
+            <PortLinks ports={c.ports} engineHost={host} />
+          </td>
+          <td>
+            <ContainerActionButtons
+              container={c}
+              disabled={locked || busy.has(c.id)}
+              onAction={handleAction}
+              logsActive={logsContainer?.id === c.id}
+              terminalActive={terminalContainer?.id === c.id}
+            />
+          </td>
+        </tr>
+        {expanded && (
+          <MonitoringRow
+            container={c}
+            disabled={locked || busy.has(c.id)}
+            nested={nested}
+            onClose={() => {
+              toggle();
+              document.getElementById("monitor-" + c.id)?.focus();
+            }}
           />
-        </div>
+        )}
+      </Fragment>
+    );
+  }
+  return (
+    <div className={dashboard ? "inventory" : "page inventory"}>
+      {!dashboard && (
+        <header className="page-header">
+          <div>
+            <h1>Containers</h1>
+            <p>
+              {filtered.length} of {containers.length} · {containers.filter((c) => c.status === "running").length}{" "}
+              running
+            </p>
+          </div>
+          <Button disabled={locked} onClick={() => setRunDialogOpen(true)}>
+            <Plus size={16} />
+            Run Container
+          </Button>
+        </header>
+      )}
+      <div className="tools-row">
+        {dashboard && (
+          <h2 className="inventory-heading">
+            <Box size={16} className="text-primary" />
+            Containers
+          </h2>
+        )}
+        {!dashboard && (
+          <div className="relative flex-1 min-w-36">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+            <Input
+              type="search"
+              aria-label="Filter containers by name, image, ID, port or project"
+              placeholder="Filter containers..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+        )}
         <ToggleGroup
           type="single"
-          value={visibilityFilter}
-          onValueChange={(value) => {
-            if (value === "all" || value === "running" || value === "stopped") {
-              setVisibilityFilter(value);
-            }
-          }}
+          value={status}
+          onValueChange={(v) => v && update({ status: v })}
           variant="outline"
           size="sm"
-          className="justify-start md:justify-end"
+          className="states"
         >
-          <ToggleGroupItem value="all" className="font-mono text-[11px] tracking-wide" aria-label="Show all containers">
-            All
-          </ToggleGroupItem>
-          <ToggleGroupItem value="running" className="font-mono text-[11px] tracking-wide" aria-label="Show running containers">
-            Running
-          </ToggleGroupItem>
-          <ToggleGroupItem value="stopped" className="font-mono text-[11px] tracking-wide" aria-label="Show stopped containers">
-            Stopped
-          </ToggleGroupItem>
+          {["all", "running", "stopped", "paused", "restarting"].map((v) => (
+            <ToggleGroupItem key={v} value={v} aria-label={"Show " + v + " containers"}>
+              {v[0].toUpperCase() + v.slice(1)}
+            </ToggleGroupItem>
+          ))}
         </ToggleGroup>
+        <select
+          className="sort"
+          value={sort}
+          aria-label="Sort containers"
+          onChange={(e) => update({ sort: e.target.value })}
+        >
+          <option value="default">Engine order</option>
+          <option value="name">Name A–Z</option>
+          <option value="attention">Status</option>
+          <option value="cpu">Highest CPU</option>
+          <option value="memory">Highest memory</option>
+        </select>
+        {dashboard && (
+          <Link className="text-sm text-link inline-flex gap-1 items-center" to="/containers">
+            Open inventory <ArrowUpRight size={16} />
+          </Link>
+        )}
+      </div>
+      <fieldset disabled={locked || busy.size > 0}>
         {hasSelection && (
-          <div className="flex items-center gap-2 rounded-md border border-border bg-card px-2 h-9 py-0 md:ml-auto">
+          <div className="bulk-actions">
             <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
               {selection.selectedCount} selected
             </span>
             <button
               type="button"
               onClick={() => void handleBulkAction("start")}
-              className="inline-flex h-9 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90"
+              className="text-success"
               title="Start selected containers"
             >
               <Play className="h-4 w-4" />
@@ -228,7 +385,7 @@ export default function Containers() {
             <button
               type="button"
               onClick={() => void handleBulkAction("stop")}
-              className="inline-flex h-9 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90"
+              className="text-destructive"
               title="Stop selected containers"
             >
               <Square className="h-4 w-4" />
@@ -236,350 +393,185 @@ export default function Containers() {
             <button
               type="button"
               onClick={() => void handleBulkAction("restart")}
-              className="inline-flex h-9 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90"
+              className="text-primary"
               title="Restart selected containers"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
-            <button type="button" onClick={() => void handleBulkAction("remove")} className="inline-flex h-9 w-10 items-center justify-center rounded-md bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90" title="Delete selected containers"><Trash2 className="h-4 w-4" /></button>
-            
+            <button
+              type="button"
+              onClick={() => void handleBulkAction("remove")}
+              className="text-destructive ml-2"
+              title="Delete selected containers"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </div>
         )}
-      </div>
-
-      <div className="bg-card border border-border rounded-md overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs lg:min-w-[56rem]">
+      </fieldset>
+      {busy.size > 0 && (
+        <p role="status">
+          Updating{" "}
+          {containers
+            .filter((c) => busy.has(c.id))
+            .map((c) => c.name)
+            .join(", ")}
+          …
+        </p>
+      )}
+      {(progress || stackPending) && <p role="status">{progress || "Updating project…"}</p>}
+      {!!failures.length && hasSelection && (
+        <p role="alert">
+          Failed · {failures.join(", ")}.{" "}
+          {retry && (
+            <button className="text-link" disabled={locked} onClick={() => void handleBulkAction(retry)}>
+              Retry selected · {retry}
+            </button>
+          )}
+        </p>
+      )}
+      {containersQuery.error && (
+        <ReadError resource="containers" retry={containersQuery.refetch} updated={containersQuery.dataUpdatedAt} />
+      )}
+      {containersQuery.isLoading ? (
+        <ApiState title="Loading containers" description="Reading the engine inventory…" />
+      ) : !rows.length ? (
+        !containersQuery.error && (
+          <div className="empty">
+            {filter || status !== "all" ? (
+              <>
+                No {status === "all" ? "" : status} containers match.{" "}
+                <button onClick={() => update({ status: "", q: "" })}>Clear filters</button>
+              </>
+            ) : (
+              "No containers yet. Run a container to get started."
+            )}
+          </div>
+        )
+      ) : (
+        <div className="table-frame">
+          <table className="fleet">
             <thead>
-              <tr className="border-b border-border text-muted-foreground font-mono uppercase tracking-wider">
-                <th className="w-10 p-3">
+              <tr>
+                <th scope="col">
                   <Checkbox
-                    aria-label="Select all containers"
-                    checked={selection.allSelected ? true : selection.partiallySelected ? "indeterminate" : false}
-                    onCheckedChange={(checked) => selection.toggleAll(checked === true)}
+                    aria-label={"Select all " + prefix + "containers"}
+                    checked={selection.allSelected || (selection.partiallySelected ? "indeterminate" : false)}
+                    onCheckedChange={(v) => selection.toggleAll(v === true)}
                   />
                 </th>
-                <th className="text-left p-3">Container</th>
-                <th className="text-left p-3 hidden md:table-cell">Image</th>
-                <th className="text-left p-3 hidden sm:table-cell">Status</th>
-                <th className="text-left p-3 hidden lg:table-cell">CPU</th>
-                <th className="text-center p-3 hidden lg:table-cell">Memory</th>
-                <th className="text-left p-3 hidden xl:table-cell">Network I/O</th>
-                <th className="text-left p-3 hidden lg:table-cell">Ports</th>
-                <th className="sticky right-0 z-20 bg-card text-right p-3 border-l border-border/70 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)]">
-                  Actions
+                <th scope="col">Container</th>
+                <th scope="col" className="image-col">
+                  Image
                 </th>
+                <th scope="col" className="state-col">
+                  Status
+                </th>
+                <th scope="col" className="usage-col">
+                  CPU
+                </th>
+                <th scope="col" className="usage-col">
+                  Memory
+                </th>
+                <th scope="col" className="io-col">
+                  Net I/O
+                </th>
+                <th scope="col" className="ports-col">
+                  Ports
+                </th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="p-8 text-center font-mono text-muted-foreground">
-                    {filter ? `No containers match "${filter}".` : "No containers yet — anything the engine runs will show up here."}
-                  </td>
-                </tr>
-              )}
-              {rowEntries.map((entry) => {
-                if (entry.type === "group") {
-                  const runningCount = entry.items.filter((container) => container.status === "running").length;
-                  const groupState = groupSelectionState(entry.items);
-
-                  return (
-                    <Fragment key={`group-${entry.project}`}>
-                      <tr key={`group-${entry.project}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, [role="checkbox"], .cursor-default')) toggleGroup(entry.project); }} className="cursor-pointer group border-b border-border/50 bg-muted/20 hover:bg-muted/30 transition-colors">
-                        <td className="p-3">
-                          <Checkbox
-                            aria-label={`Select compose stack ${entry.project}`}
-                            checked={groupState.allSelected ? true : groupState.partiallySelected ? "indeterminate" : false}
-                            onCheckedChange={(checked) => {
-                              for (const container of entry.items) {
-                                selection.toggleOne(container.id, checked === true);
-                              }
-                            }}
-                          />
-                        </td>
-                        <td className="p-3 relative">
-                          {expandedGroups[entry.project] && (
-                            <div className="absolute left-5 top-1/2 -bottom-px w-px bg-primary/50 z-0" />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => toggleGroup(entry.project)}
-                            className="flex items-center gap-2 text-left relative z-10"
-                            aria-label={`${expandedGroups[entry.project] ? "Collapse" : "Expand"} compose stack ${entry.project}`}
-                          >
-                            {expandedGroups[entry.project] ? <ChevronDown className="h-4 w-4 text-primary shrink-0" /> : <ChevronRight className="h-4 w-4 text-primary shrink-0" />}
-                            <Boxes className="h-4 w-4 text-primary shrink-0" />
-                            <div className="min-w-0">
-                              <div className="font-mono font-medium text-foreground truncate max-w-[14rem] sm:max-w-[18rem] md:max-w-[14rem] lg:max-w-[18rem]" title={entry.project}>{entry.project}</div>
-                              <div className="font-mono text-[10px] text-muted-foreground">
-                                {entry.items.length} containers
-                              </div>
-                            </div>
-                          </button>
-                        </td>
-                        <td className="p-3 font-mono text-muted-foreground hidden md:table-cell">Compose Stack</td>
-                        <td className="p-3 hidden sm:table-cell">
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {runningCount}/{entry.items.length} running
-                          </span>
-                        </td>
-                        <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">—</td>
-                        <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">—</td>
-                        <td className="p-3 font-mono text-muted-foreground hidden xl:table-cell">—</td>
-                        <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">—</td>
-                        <td className="sticky right-0 z-10 bg-muted p-3 border-l border-border/70 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] group-hover:bg-muted">
-                          <div className="flex items-center justify-end gap-1">
-                            {runningCount === 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => void handleGroupAction("start", entry.project)}
-                                className="rounded p-2 text-success transition-colors hover:bg-success/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                title="Start stack"
-                              >
-                                <Play className="h-3.5 w-3.5" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => void handleGroupAction("stop", entry.project)}
-                                className="rounded p-2 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                title="Stop stack"
-                              >
-                                <Square className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleGroupAction("remove", entry.project)}
-                              className="rounded p-2 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              title="Delete stack"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                      {expandedGroups[entry.project] &&
-                        entry.items.map((container, index, arr) => (
-<tr key={container.id} className="group border-b border-border/50 hover:bg-muted/30 transition-colors">
-                            <td className="p-3">
-                              <Checkbox
-                                aria-label={`Select container ${container.name}`}
-                                checked={selection.selectedIds.includes(container.id)}
-                                onCheckedChange={(checked) => selection.toggleOne(container.id, checked === true)}
-                              />
-                            </td>
-                            <td className="p-3 relative">
-                              <div className="absolute left-5 top-0 bottom-1/2 w-px bg-primary/50 z-0" />
-                              {index !== arr.length - 1 && (
-                                <div className="absolute left-5 top-1/2 -bottom-px w-px bg-primary/50 z-0" />
-                              )}
-                              <div className="absolute left-5 top-1/2 w-5 h-px bg-primary/50 z-0" />
-                              <div className="flex items-center gap-2 pl-6 relative z-10">
-                                <div className="h-2 w-2 rounded-full border border-primary/60 bg-background shrink-0" />
-                                <div className="min-w-0">
-                                  <div className="font-mono font-medium truncate max-w-[10rem] sm:max-w-[12rem] md:max-w-[11rem] lg:max-w-[14rem] xl:max-w-[18rem]">
-                                    <ContainerNameLink
-                                      containerId={container.id}
-                                      containerName={container.name}
-                                      displayName={(entry.project && container.name.startsWith(entry.project + "-")) ? container.name.replace(entry.project + "-", "") : container.name}
-                                    />
-                                  </div>
-                                  <div className="font-mono text-[10px] text-muted-foreground truncate max-w-[10rem]">{container.id}</div>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="p-3 font-mono text-muted-foreground hidden md:table-cell">
-                              <div
-                                className="max-w-[8.5rem] truncate md:max-w-[12rem] lg:max-w-[16rem] xl:max-w-[22rem]"
-                                title={container.image}
-                              >
-                                {container.image}
-                              </div>
-                            </td>
-                            <td className="p-3 hidden sm:table-cell">
-                              <StatusBadge status={container.status} />
-                              <div className="font-mono text-[10px] text-muted-foreground mt-0.5">{container.state}</div>
-                            </td>
-                            <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">{container.cpuPercent != null ? `${container.cpuPercent}%` : "—"}</td>
-                            <td className="p-3 text-center align-middle hidden lg:table-cell">
-          <div className="flex flex-col items-center justify-center" title={container.memUsage || "N/A"}>
-            <div className="relative w-10 h-5 flex items-end justify-center mb-1">
-              <svg viewBox="0 0 100 50" className="absolute top-0 left-0 w-full h-full overflow-visible">
-                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" className="stroke-muted/30" strokeWidth="12" strokeLinecap="round" />
-                <path 
-                  d="M 10 50 A 40 40 0 0 1 90 50" 
-                  fill="none" 
-                  className={`transition-[stroke-dashoffset,stroke] duration-500 ease-in-out ${(container.memPercent || 0) > 80 ? 'stroke-destructive' : 'stroke-primary'}`} 
-                  strokeWidth="12" 
-                  strokeLinecap="round" 
-                  strokeDasharray="125.6" 
-                  strokeDashoffset={125.6 - ((container.memPercent || 0) / 100) * 125.6} 
-                />
-              </svg>
-              <span className="text-[10px] font-mono leading-none z-10 font-bold translate-y-[2px]">
-                {container.memPercent ? container.memPercent.toFixed(0) : "0"}%
-              </span>
-            </div>
-            <span className="text-[10px] text-muted-foreground font-mono leading-none">
-              {container.memUsage ? container.memUsage.replace(/\s*\/.*/, "").trim() : "—"}
-            </span>
-          </div>
-        </td>
-                    <td className="p-3 hidden xl:table-cell">
-  {container.netIO && (container.netIO.includes(",") || container.netIO.includes("/")) ? (
-    <div className="flex flex-col text-[12px] font-mono leading-[1.3] text-muted-foreground w-max">
-      <div className="text-blue-400 flex items-center gap-1" title="Download">
-        <span className="w-3 text-center">↓</span>
-        <span>{container.netIO.includes(",") ? container.netIO.split(",")[0].replace(/[↓,]/g, "").trim() : container.netIO.split("/")[0].trim()}</span>
-      </div>
-      <div className="text-emerald-400 flex items-center gap-1" title="Upload">
-        <span className="w-3 text-center">↑</span>
-        <span>{container.netIO.includes(",") ? container.netIO.split(",")[1].replace(/[↑,]/g, "").trim() : container.netIO.split("/")[1].trim()}</span>
-      </div>
-    </div>
-  ) : (
-    <div className="font-mono text-muted-foreground text-sm">{container.netIO ?? "—"}</div>
-  )}
-</td>
-                            <td className="p-3 font-mono text-muted-foreground text-[11px] hidden lg:table-cell"><PortLinks ports={container.ports} /></td>
-                            <td className="sticky right-0 z-10 bg-card p-3 border-l border-border/70 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] group-hover:bg-muted">
-                              <div className="flex items-center justify-end gap-1">
-                              <ContainerActionButtons
-                                container={container}
-                                logsActive={logsContainer?.id === container.id} terminalActive={terminalContainer?.id === container.id}
-                                onAction={(action, currentContainer) => void handleAction(action, currentContainer)}
-                              />
-                            </div>
-                            </td>
-                          </tr>
-                        ))}
-                    </Fragment>
-                  );
-                }
-
-                const container = entry.item;
-                return (
-<tr key={container.id} className="group border-b border-border/50 hover:bg-muted/30 transition-colors">
-                    <td className="p-3">
+              {rowEntries.flatMap((entry) => {
+                if (entry.type === "item") return [row(entry.item)];
+                const { project, items } = entry;
+                const full = containers.filter((c) => c.composeProject === project);
+                const running = full.some((c) => c.status === "running");
+                const group = groupSelectionState(items);
+                const expanded = expandedGroups[project];
+                return [
+                  <GroupRow
+                    key={"group-" + project}
+                    name={project}
+                    compose
+                    expanded={expanded}
+                    onToggle={() => toggleGroup(project)}
+                    count={
+                      full.length === items.length
+                        ? full.length + " containers"
+                        : items.length + " of " + full.length + " visible"
+                    }
+                    selection={
                       <Checkbox
-                        aria-label={`Select container ${container.name}`}
-                        checked={selection.selectedIds.includes(container.id)}
-                        onCheckedChange={(checked) => selection.toggleOne(container.id, checked === true)}
+                        aria-label={"Select visible members of " + project}
+                        checked={group.allSelected || (group.partiallySelected ? "indeterminate" : false)}
+                        onCheckedChange={(v) => items.forEach((c) => selection.toggleOne(c.id, v === true))}
                       />
+                    }
+                  >
+                    <td className="image-col" />
+                    <td className="state-col">
+                      {full.filter((c) => c.status === "running").length} of {full.length} running
                     </td>
-                    <td className="p-3">
-                      <div className="font-mono font-medium truncate max-w-[12rem] sm:max-w-[14rem] md:max-w-[11rem] lg:max-w-[14rem] xl:max-w-[18rem]">
-                        <ContainerNameLink
-                          containerId={container.id}
-                          containerName={container.name}
-                          displayName={container.name}
-                        />
+                    <td className="usage-col" />
+                    <td className="usage-col" />
+                    <td className="io-col" />
+                    <td className="ports-col" />
+                    <td>
+                      <div className="stack-actions">
+                        <button
+                          disabled={locked || busy.size > 0}
+                          className={running ? "text-destructive" : "text-success"}
+                          title={running ? "Stop stack" : "Start stack"}
+                          aria-label={
+                            (running ? "Stop" : "Start") + " entire project " + project + " (" + full.length + ")"
+                          }
+                          onClick={() => void handleGroupAction(running ? "stop" : "start", project)}
+                        >
+                          {running ? <Square size={16} /> : <Play size={16} />}
+                        </button>
+                        <button
+                          disabled={locked || busy.size > 0}
+                          title="Delete stack"
+                          aria-label={"Delete entire project " + project}
+                          onClick={() => void handleGroupAction("remove", project)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
-                      <div className="font-mono text-[10px] text-muted-foreground truncate max-w-[12rem]">{container.id}</div>
                     </td>
-                    <td className="p-3 font-mono text-muted-foreground hidden md:table-cell">
-                      <div
-                        className="max-w-[8.5rem] truncate md:max-w-[12rem] lg:max-w-[16rem] xl:max-w-[22rem]"
-                        title={container.image}
-                      >
-                        {container.image}
-                      </div>
-                    </td>
-                    <td className="p-3 hidden sm:table-cell">
-                      <StatusBadge status={container.status} />
-                      <div className="font-mono text-[10px] text-muted-foreground mt-0.5">{container.state}</div>
-                    </td>
-                    <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">{container.cpuPercent != null ? `${container.cpuPercent}%` : "—"}</td>
-                    <td className="p-3 text-center align-middle hidden lg:table-cell">
-          <div className="flex flex-col items-center justify-center" title={container.memUsage || "N/A"}>
-            <div className="relative w-10 h-5 flex items-end justify-center mb-1">
-              <svg viewBox="0 0 100 50" className="absolute top-0 left-0 w-full h-full overflow-visible">
-                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" className="stroke-muted/30" strokeWidth="12" strokeLinecap="round" />
-                <path 
-                  d="M 10 50 A 40 40 0 0 1 90 50" 
-                  fill="none" 
-                  className={`transition-[stroke-dashoffset,stroke] duration-500 ease-in-out ${(container.memPercent || 0) > 80 ? 'stroke-destructive' : 'stroke-primary'}`} 
-                  strokeWidth="12" 
-                  strokeLinecap="round" 
-                  strokeDasharray="125.6" 
-                  strokeDashoffset={125.6 - ((container.memPercent || 0) / 100) * 125.6} 
-                />
-              </svg>
-              <span className="text-[10px] font-mono leading-none z-10 font-bold translate-y-[2px]">
-                {container.memPercent ? container.memPercent.toFixed(0) : "0"}%
-              </span>
-            </div>
-            <span className="text-[10px] text-muted-foreground font-mono leading-none">
-              {container.memUsage ? container.memUsage.replace(/\s*\/.*/, "").trim() : "—"}
-            </span>
-          </div>
-        </td>
-                    <td className="p-3 hidden xl:table-cell">
-  {container.netIO && (container.netIO.includes(",") || container.netIO.includes("/")) ? (
-    <div className="flex flex-col text-[12px] font-mono leading-[1.3] text-muted-foreground w-max">
-      <div className="text-blue-400 flex items-center gap-1" title="Download">
-        <span className="w-3 text-center">↓</span>
-        <span>{container.netIO.includes(",") ? container.netIO.split(",")[0].replace(/[↓,]/g, "").trim() : container.netIO.split("/")[0].trim()}</span>
-      </div>
-      <div className="text-emerald-400 flex items-center gap-1" title="Upload">
-        <span className="w-3 text-center">↑</span>
-        <span>{container.netIO.includes(",") ? container.netIO.split(",")[1].replace(/[↑,]/g, "").trim() : container.netIO.split("/")[1].trim()}</span>
-      </div>
-    </div>
-  ) : (
-    <div className="font-mono text-muted-foreground text-sm">{container.netIO ?? "—"}</div>
-  )}
-</td>
-                    <td className="p-3 font-mono text-muted-foreground text-[11px] hidden lg:table-cell"><PortLinks ports={container.ports} /></td>
-                    <td className="sticky right-0 z-10 bg-card p-3 border-l border-border/70 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] group-hover:bg-muted">
-                      <div className="flex items-center justify-end gap-1">
-                              <ContainerActionButtons
-                        container={container}
-                        logsActive={logsContainer?.id === container.id} terminalActive={terminalContainer?.id === container.id}
-                        onAction={(action, currentContainer) => void handleAction(action, currentContainer)}
-                      />
-                            </div>
-                    </td>
-                  </tr>
-                );
+                  </GroupRow>,
+                  ...(expanded ? items.map((c) => row(c, true)) : []),
+                ];
               })}
             </tbody>
           </table>
         </div>
-      </div>
-
-      {logsContainer && (
-        <ContainerLogs
-          key={JSON.stringify([engineQuery.data?.selectedEngineId, logsContainer.id])}
-          containerId={logsContainer.id}
-          containerName={logsContainer.name}
-          onClose={() => setLogsContainer(null)}
-        />
       )}
-
-      {terminalContainer && (
-        <div className="fixed right-0 top-0 bottom-0 w-[600px] border-l shadow-2xl bg-card z-50 flex flex-col max-w-[90vw]">
-          <div className="flex items-center justify-between p-3 border-b bg-muted/30">
-            <h3 className="font-semibold text-sm truncate pr-4">Terminal: {terminalContainer.name.replace(/^\//, "")}</h3>
-            <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={() => setTerminalContainer(null)}>
-              <span className="sr-only">Close terminal</span>
-              <svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4"><path d="M11.7816 4.03157C12.0062 3.80702 12.0062 3.44295 11.7816 3.2184C11.5571 2.99385 11.193 2.99385 10.9685 3.2184L7.50005 6.68682L4.03164 3.2184C3.80708 2.99385 3.44301 2.99385 3.21846 3.2184C2.99391 3.44295 2.99391 3.80702 3.21846 4.03157L6.68688 7.49999L3.21846 10.9684C2.99391 11.193 2.99391 11.557 3.21846 11.7816C3.44301 12.0061 3.80708 12.0061 4.03164 11.7816L7.50005 8.31316L10.9685 11.7816C11.193 12.0061 11.5571 12.0061 11.7816 11.7816C12.0062 11.557 12.0062 11.193 11.7816 10.9684L8.31322 7.49999L11.7816 4.03157Z" fill="currentColor" fillRule="evenodd" clipRule="evenodd"></path></svg>
-            </Button>
-          </div>
-          <div className="flex-1 overflow-hidden bg-black p-2 relative">
-            <ContainerExec 
-              containerId={terminalContainer.id} 
-              containerName={terminalContainer.name} 
-              onClose={() => setTerminalContainer(null)} 
-            />
-          </div>
+      {pager}
+      {logsContainer && (
+        <div className="live-panel">
+          <ContainerLogs
+            key={logsContainer.id}
+            containerId={logsContainer.id}
+            containerName={logsContainer.name}
+            onClose={() => setLogsContainer(null)}
+          />
         </div>
       )}
-
+      {terminalContainer && (
+        <div className="live-panel terminal">
+          <ContainerExec
+            mock={engineQuery.data?.mock}
+            key={terminalContainer.id}
+            containerId={terminalContainer.id}
+            containerName={terminalContainer.name}
+            onClose={() => setTerminalContainer(null)}
+          />
+        </div>
+      )}
       {confirmationDialog}
-
       <RunContainerDialog
         open={runDialogOpen}
         pending={runMutation.isPending}
@@ -587,5 +579,42 @@ export default function Containers() {
         onRun={handleRunContainer}
       />
     </div>
+  );
+}
+
+function MemoryUsage({ container: { memPercent, memUsage } }: { container: ContainerSummary }) {
+  const used = memUsage?.split("/")[0].trim();
+  if (memPercent == null) return used || "—";
+  const percent = Math.max(0, Math.min(100, memPercent));
+  return (
+    <div className="memory-gauge">
+      <svg viewBox="0 0 48 26" aria-hidden="true">
+        <path d="M4 23a20 20 0 0 1 40 0" />
+        <path
+          d="M4 23a20 20 0 0 1 40 0"
+          pathLength="100"
+          strokeDasharray="100"
+          strokeDashoffset={100 - percent}
+          stroke={percent > 80 ? "var(--danger-ink)" : "hsl(var(--primary))"}
+        />
+      </svg>
+      <span>{Math.round(percent)}%</span>
+      {used && <small>{used}</small>}
+    </div>
+  );
+}
+
+function NetworkUsage({ value }: { value: ContainerSummary["netIO"] }) {
+  const [down, up] = value?.split(/[,/]/) ?? [];
+  if (!up) return value || "—";
+  return (
+    <>
+      <div title="Download">
+        <span className="text-link">↓</span> {down.replace("↓", "").trim()}
+      </div>
+      <div title="Upload">
+        <span className="text-success">↑</span> {up.replace("↑", "").trim()}
+      </div>
+    </>
   );
 }

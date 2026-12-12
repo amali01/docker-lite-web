@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
-import { Boxes, ChevronDown, ChevronRight, Copy, Download, Image as ImageIcon, Search, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Copy, Download, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ApiState } from "@/components/ApiState";
 import { destructiveActionLabel } from "@/components/ConfirmDestructiveDialog";
 import { PromptDialog } from "@/components/PromptDialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { ResourceTable } from "@/components/ResourceTable";
+import { ReadError, useInventoryParams, usePage } from "@/components/Inventory";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import { useTableSelection } from "@/hooks/use-table-selection";
@@ -15,7 +16,7 @@ import { removeImage } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ImageSummary } from "@/lib/api/types";
-import { inferComposeProjectFromName, useResourceGroups } from "@/lib/resource-groups";
+import { inferComposeProjectFromName } from "@/lib/resource-groups";
 
 const projectOf = (image: ImageSummary) => {
   if (image.repository === "<none>") return null;
@@ -38,32 +39,30 @@ async function handleCopyId(id: string) {
 }
 
 export default function Images() {
-  const [filter, setFilter] = useState("");
+  const { filter, setFilter, params, update } = useInventoryParams();
+  const [progress, setProgress] = useState("");
+  const [failed, setFailed] = useState<string[]>([]);
   const [pullDialogOpen, setPullDialogOpen] = useState(false);
 
   const imagesQuery = useImages();
   const queryClient = useQueryClient();
-  const pullMutation = usePullImage();
+  const [pullStatus, setPullStatus] = useState("");
+  const pullMutation = usePullImage(setPullStatus);
   const removeMutation = useRemoveImage();
   const { confirm, confirmationDialog } = useConfirmDestructive();
 
   const images = imagesQuery.data ?? [];
-  const filtered = images.filter(
-    (image) =>
-      image.repository.toLowerCase().includes(filter.toLowerCase()) ||
-      image.tag.toLowerCase().includes(filter.toLowerCase()),
+
+  const identify = (item: ImageSummary) => item.id;
+  const label = (item: ImageSummary) => item.repository + ":" + item.tag;
+  const filtered = images.filter((item) =>
+    Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   );
-  const selection = useTableSelection(filtered.map((image) => image.id));
-
-  const selectedImages = images.filter((image) => selection.selectedIds.includes(image.id));
-  const hasSelection = selection.selectedCount > 0;
-
-  const { rowEntries, expandedGroups, toggleGroup, groupSelectionState } = useResourceGroups({
-    items: filtered,
-    getProject: projectOf,
-    getId: (image) => image.id,
-    selectedIds: selection.selectedIds,
-  });
+  if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
+  const { rows, pager } = usePage(filtered);
+  const selection = useTableSelection(rows.map(identify));
+  const selectedImages = rows.filter((item) => selection.selectedIdSet.has(identify(item)));
+  const locked = !!(imagesQuery.error || progress || removeMutation.isPending);
 
   if (imagesQuery.isLoading) {
     return (
@@ -73,21 +72,14 @@ export default function Images() {
     );
   }
 
-  if (imagesQuery.error) {
-    return (
-      <div className="p-6">
-        <ApiState title="Unable to load images" description="The backend could not list Docker images." />
-      </div>
-    );
-  }
-
-  // The server removes images with force, so a stopped container still holding
-  // a reference is not the safety net people assume it is.
-  const confirmImageRemoval = (targets: ImageSummary[], { title, description }: { title: string; description: string }) =>
+  const confirmImageRemoval = (
+    targets: ImageSummary[],
+    { title, description }: { title: string; description: string },
+  ) =>
     confirm({
       title,
       description,
-      items: targets.map((image) => `${image.repository}:${image.tag}`),
+      items: targets.flatMap((image) => (image.tags?.length ? image.tags : [label(image)])),
       consequence:
         targets.length === 1
           ? "The removal is forced, so it goes even if a stopped container still references it. Getting it back means pulling or building it again."
@@ -98,21 +90,40 @@ export default function Images() {
   const handleRemove = async (image: ImageSummary) => {
     const confirmed = await confirmImageRemoval([image], {
       title: "Remove image?",
-      description: "DockLite will remove this image from the local cache.",
+      description: "DockLite will remove this image from the engine cache.",
     });
 
     if (!confirmed) return;
 
     try {
-      await removeMutation.mutateAsync(image.id);
+      await removeMutation.mutateAsync({ id: image.id, tags: image.tags });
       toast.success(`Removed ${image.repository}:${image.tag}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to remove image");
     }
   };
 
+  const removeTag = async (image: ImageSummary, tag: string) => {
+    if (
+      !(await confirm({
+        title: "Remove tag?",
+        description: "This removes one reference. The other tags keep the image available.",
+        items: [tag],
+        consequence: "Commands using this tag may need to pull the image again.",
+        confirmLabel: "Remove tag",
+      }))
+    )
+      return;
+    try {
+      await removeMutation.mutateAsync({ id: image.id, tags: image.tags, tag });
+      toast.success("Removed " + tag);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Tag removal failed");
+    }
+  };
   const removeImages = (items: ImageSummary[], project?: string) =>
-    runBulkAction(items, (image) => removeImage(image.id), {
+    runBulkAction(items, (image) => removeImage(image.id, image.tags), {
+      onProgress: (n) => setProgress("Removing " + n + " of " + items.length),
       verb: "Removed",
       noun: "image",
       ...(project ? { context: project } : {}),
@@ -123,165 +134,151 @@ export default function Images() {
 
     const confirmed = await confirmImageRemoval(selectedImages, {
       title: `${destructiveActionLabel("Remove", selectedImages.length, "image")}?`,
-      description: `DockLite will remove ${selectedImages.length === 1 ? "this image" : "these images"} from the local cache.`,
+      description: `DockLite will remove ${selectedImages.length === 1 ? "this image" : "these images"} from the engine cache.`,
     });
 
     if (!confirmed) return;
 
-    await removeImages(selectedImages);
-    selection.toggleAll(false);
+    const result = await removeImages(selectedImages);
+    setProgress("");
+    setFailed(result.failed.map(label));
+    selection.replace(result.failed.map(identify));
   };
-
-  const handleGroupAction = async (project: string, items: ImageSummary[]) => {
-    if (items.length === 0) return;
-
-    const confirmed = await confirmImageRemoval(items, {
-      title: `${destructiveActionLabel("Remove", items.length, "image")}?`,
-      description: `DockLite will remove every image built for ${project} from the local cache.`,
-    });
-
-    if (!confirmed) return;
-
-    await removeImages(items, project);
-  };
-
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="page inventory">
+      <header className="page-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Images</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">{images.length} images</p>
+          <h1>Images</h1>
+          <p>{filtered.length} images</p>
         </div>
-        <Button size="sm" className="gap-1.5 font-mono text-xs w-full sm:w-auto" onClick={() => setPullDialogOpen(true)}>
-          <Download className="w-3.5 h-3.5" /> Pull Image
+        <Button disabled={locked} onClick={() => setPullDialogOpen(true)}>
+          <Download size={16} />
+          Pull Image
         </Button>
-      </div>
-
-      <div className="flex flex-col md:flex-row gap-3 md:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input placeholder="Filter images..." value={filter} onChange={(event) => setFilter(event.target.value)} className="pl-9 bg-card border-border font-mono text-sm h-9" />
+      </header>
+      <div className="tools-row">
+        <div className="relative flex-1 min-w-36">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+          <Input
+            type="search"
+            aria-label="Filter images"
+            placeholder="Filter images..."
+            className="pl-9"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
         </div>
-        {hasSelection && (
-          <div className="flex items-center gap-2 rounded-md border border-border bg-card px-2 h-9 py-0 md:ml-auto">
-            <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-              {selection.selectedCount} selected
-            </span>
-            <button type="button" onClick={() => void handleBulkAction()} className="inline-flex h-9 w-10 items-center justify-center rounded-md bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90" title="Delete selected"><Trash2 className="h-4 w-4" /></button>
-          </div>
+        <select
+          className="sort"
+          aria-label="Sort images"
+          value={params.get("sort") ?? ""}
+          onChange={(e) => update({ sort: e.target.value })}
+        >
+          <option value="">Engine order</option>
+          <option value="name">Name A–Z</option>
+        </select>
+        {selection.selectedCount > 0 && (
+          <Button
+            disabled={locked}
+            title="Delete selected"
+            variant="destructive"
+            onClick={() => void handleBulkAction()}
+          >
+            <Trash2 size={16} />
+            Delete {selection.selectedCount} selected
+          </Button>
         )}
       </div>
-
-      <div className="bg-card border border-border rounded-md overflow-hidden">
-        <div className="overflow-x-auto">
-        <table className="w-full text-xs lg:min-w-[48rem]">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground font-mono uppercase tracking-wider">
-              <th className="w-10 p-3">
-                <Checkbox aria-label="Select all" checked={selection.allSelected ? true : selection.partiallySelected ? "indeterminate" : false} onCheckedChange={(checked) => selection.toggleAll(checked === true)} />
-              </th>
-              <th className="text-left p-3">Repository</th>
-              <th className="text-left p-3 hidden sm:table-cell">Tag</th>
-              <th className="text-left p-3 hidden md:table-cell">Image ID</th>
-              <th className="text-left p-3 hidden lg:table-cell">Size</th>
-              <th className="text-left p-3 hidden lg:table-cell">Created</th>
-              <th className="text-right p-3 sticky right-0 bg-card z-20 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] border-l">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan={7} className="p-8 text-center font-mono text-muted-foreground">
-                  {filter ? `No images match "${filter}".` : "No images yet — pulled and built images will show up here."}
-                </td>
-              </tr>
-            )}
-            {rowEntries.map((entry) => {
-              if (entry.type === "group") {
-                const groupState = groupSelectionState(entry.items);
-                return (
-                  <Fragment key={`group-${entry.project}`}>
-                    <tr className="group border-b border-border/50 bg-muted/20 hover:bg-muted/30 transition-colors">
-                      <td className="p-3">
-                        <Checkbox checked={groupState.allSelected ? true : groupState.partiallySelected ? "indeterminate" : false} onCheckedChange={(checked) => { entry.items.forEach((i) => selection.toggleOne(i.id, checked === true)); }} />
-                      </td>
-                      <td className="p-3">
-                        <button onClick={() => toggleGroup(entry.project)} className="flex items-center gap-2 text-left">
-                          {expandedGroups[entry.project] ? <ChevronDown className="h-4 w-4 text-primary" /> : <ChevronRight className="h-4 w-4 text-primary" />}
-                          <Boxes className="h-4 w-4 text-primary" />
-                          <div>
-                            <div className="font-mono font-medium text-foreground">{entry.project}</div>
-                            <div className="font-mono text-[10px] text-muted-foreground">Compose Stack • {entry.items.length} images</div>
-                          </div>
+      {progress && <p role="status">{progress}</p>}
+      {!progress && failed.length > 0 && selection.selectedCount > 0 && (
+        <p role="alert">Failed · {failed.join(", ")}. Selected for retry.</p>
+      )}
+      {imagesQuery.error && (
+        <ReadError resource="images" retry={imagesQuery.refetch} updated={imagesQuery.dataUpdatedAt} />
+      )}
+      {rows.length ? (
+        <ResourceTable
+          items={rows}
+          getId={identify}
+          name={label}
+          getProject={projectOf}
+          protectedReason={() => ""}
+          pending={locked}
+          selection={selection}
+          remove={handleRemove}
+          columns={["Repository", "Image ID", "Size", "Created"]}
+          cells={(item) => (
+            <>
+              <td>
+                <details>
+                  <summary title={item.repository + ":" + item.tag}>
+                    {item.repository}
+                    <span className="text-link">:{item.tag}</span>
+                  </summary>
+                  <p>{item.id}</p>
+                  <p>
+                    {item.size} · {item.created}
+                  </p>
+                  {item.tags?.map((tag) => (
+                    <p key={tag}>
+                      {tag}{" "}
+                      {item.tags && item.tags.length > 1 && (
+                        <button className="text-link" disabled={locked} onClick={() => void removeTag(item, tag)}>
+                          Remove tag
                         </button>
-                      </td>
-                      <td className="p-3 text-muted-foreground hidden sm:table-cell">—</td>
-                      <td className="p-3 text-muted-foreground hidden md:table-cell">—</td>
-                      <td className="p-3 text-muted-foreground hidden lg:table-cell">—</td>
-                      <td className="p-3 text-muted-foreground hidden lg:table-cell">—</td>
-                      <td className="p-3 sticky right-0 bg-muted z-10 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] border-l group-hover:bg-muted transition-colors">
-                        <div className="flex items-center justify-end gap-1">
-                          <button onClick={() => void handleGroupAction(entry.project, entry.items)} className="rounded p-2 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Delete stack images">
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {expandedGroups[entry.project] && entry.items.map((image) => (
-                      <tr key={image.id} className="group border-b border-border/50 hover:bg-muted/30 transition-colors">
-                        <td className="p-3"><Checkbox checked={selection.selectedIds.includes(image.id)} onCheckedChange={(checked) => selection.toggleOne(image.id, checked === true)} /></td>
-                        <td className="p-3 font-mono text-foreground pl-8">
-                          <div className="flex items-center gap-2">
-                            <ImageIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                            <span style={{maxWidth:"20ch",display:"inline-block",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={`${image.repository}:${image.tag}`}>{image.repository}<span className="sm:hidden text-muted-foreground">:{image.tag}</span></span>
-                          </div>
-                        </td>
-                        <td className="p-3 hidden sm:table-cell"><span className="font-mono px-1.5 py-0.5 bg-muted rounded text-muted-foreground inline-block max-w-[10rem] lg:max-w-[14rem] truncate align-bottom" title={image.tag}>{image.tag}</span></td>
-                        <td className="p-3 font-mono text-muted-foreground hidden md:table-cell">{image.id.slice(0, 19)}</td>
-                        <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">{image.size}</td>
-                        <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">{image.created}</td>
-                        <td className="p-3 sticky right-0 bg-card z-10 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] border-l group-hover:bg-muted">
-                          <div className="flex items-center justify-end gap-1">
-                            <button onClick={() => void handleCopyId(image.id)} className="p-2 rounded hover:bg-muted text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Copy ID"><Copy className="w-3.5 h-3.5" /></button>
-                            <button onClick={() => void handleRemove(image)} className="p-2 rounded hover:bg-destructive/10 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Trash2 className="w-3.5 h-3.5" /></button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
-                );
-              }
-              const image = entry.item;
-              return (
-                <tr key={image.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors group">
-                  <td className="p-3"><Checkbox checked={selection.selectedIds.includes(image.id)} onCheckedChange={(checked) => selection.toggleOne(image.id, checked === true)} /></td>
-                  <td className="p-3 font-mono font-medium text-foreground">
-                    <div className="flex items-center gap-2">
-                      <ImageIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                      <span style={{maxWidth:"20ch",display:"inline-block",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={`${image.repository}:${image.tag}`}>{image.repository}<span className="sm:hidden text-muted-foreground">:{image.tag}</span></span>
-                    </div>
-                  </td>
-                  <td className="p-3 hidden sm:table-cell"><span className="font-mono px-1.5 py-0.5 bg-muted rounded text-muted-foreground inline-block max-w-[10rem] lg:max-w-[14rem] truncate align-bottom" title={image.tag}>{image.tag}</span></td>
-                  <td className="p-3 font-mono text-muted-foreground hidden md:table-cell">{image.id.slice(0, 19)}</td>
-                  <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">{image.size}</td>
-                  <td className="p-3 font-mono text-muted-foreground hidden lg:table-cell">{image.created}</td>
-                  <td className="p-3 sticky right-0 bg-card z-10 shadow-[-12px_0_16px_-16px_rgba(0,0,0,0.85)] border-l group-hover:bg-muted">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => void handleCopyId(image.id)} className="p-2 rounded hover:bg-muted text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Copy ID"><Copy className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => void handleRemove(image)} className="p-2 rounded hover:bg-destructive/10 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Trash2 className="w-3.5 h-3.5" /></button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
-      </div>
-
+                      )}
+                    </p>
+                  ))}
+                </details>
+              </td>
+              <td>
+                <span className="truncate block">{item.id}</span>
+              </td>
+              <td>{item.size}</td>
+              <td>{item.created}</td>
+            </>
+          )}
+          extra={(item) => (
+            <button
+              title="Copy ID"
+              aria-label={"Copy ID for " + label(item)}
+              onClick={() => void handleCopyId(item.id)}
+            >
+              <Copy size={16} />
+            </button>
+          )}
+        />
+      ) : (
+        !imagesQuery.error && (
+          <div className="empty">
+            {filter ? (
+              <>
+                No matches. <button onClick={() => setFilter("")}>Clear filters</button>
+              </>
+            ) : (
+              "No images yet."
+            )}
+          </div>
+        )
+      )}
+      {pager}
       {confirmationDialog}
-
-      <PromptDialog open={pullDialogOpen} title="Pull Image" label="Image" placeholder="e.g. postgres:16" confirmLabel="Pull Image" pending={pullMutation.isPending} onOpenChange={setPullDialogOpen} onSubmit={async (value) => { try { const image = await pullMutation.mutateAsync({ image: value }); toast.success(`Pulled ${image.repository}:${image.tag}`); } catch (e) { toast.error("Unable to pull image"); throw e; } }} />
+      <PromptDialog
+        open={pullDialogOpen}
+        title="Pull Image"
+        label="Image"
+        placeholder="e.g. postgres:16"
+        confirmLabel="Pull Image"
+        pendingLabel="Pulling image…"
+        pending={pullMutation.isPending}
+        status={pullStatus}
+        onOpenChange={setPullDialogOpen}
+        onSubmit={async (value) => {
+          setPullStatus("");
+          const image = await pullMutation.mutateAsync({ image: value });
+          toast.success(`Pulled ${image.repository}:${image.tag}`);
+        }}
+      />
     </div>
   );
 }

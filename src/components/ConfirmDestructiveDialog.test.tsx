@@ -90,7 +90,7 @@ describe("ConfirmDestructiveDialog", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveAccessibleName("Delete 11 volumes?");
     expect(within(dialog).getByText("volume-8")).toBeInTheDocument();
-    expect(within(dialog).queryByText("volume-9")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("volume-9")).not.toBeVisible();
     expect(within(dialog).getByText("and 3 more")).toBeInTheDocument();
   });
 

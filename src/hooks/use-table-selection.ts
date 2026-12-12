@@ -32,6 +32,8 @@ export function useTableSelection(ids: string[]) {
     allSelected,
     partiallySelected,
     selectedIds,
+    selectedIdSet,
+    replace: setSelectedIds,
     selectedCount: selectedIds.length,
     toggleAll,
     toggleOne,

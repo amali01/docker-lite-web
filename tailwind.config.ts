@@ -18,6 +18,17 @@ export default {
         sans: ["Inter", "system-ui", "sans-serif"],
         mono: ["JetBrains Mono", "monospace"],
       },
+      // Small text and filled controls need more contrast on the dark surfaces than the
+      // brand colours give, so these two utilities read their own tokens (src/index.css).
+      textColor: {
+        link: "var(--link)",
+        primary: { DEFAULT: "var(--link)" },
+        destructive: { DEFAULT: "var(--danger-ink)" },
+      },
+      backgroundColor: {
+        primary: { DEFAULT: "var(--control-fill)" },
+        destructive: { DEFAULT: "var(--danger-fill)" },
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

@@ -37,7 +37,7 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
   const logoutMutation = useLogout();
   const { quit } = useShutdown();
   const engineQuery = useEngineInfo();
-  const isConnected = engineQuery.data?.connected ?? false;
+  const isConnected = !engineQuery.error && engineQuery.data?.connected;
   const isMobile = variant === "mobile";
   const isAuthenticated = Boolean(authSession.data?.authenticated);
   // Log Out only makes sense when login is actually required — a login-disabled
@@ -48,7 +48,7 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
     <aside
       className={cn(
         "bg-sidebar flex flex-col",
-        isMobile ? "h-full w-full" : "h-screen w-56 shrink-0 border-r border-sidebar-border",
+        isMobile ? "h-full w-full" : "h-dvh overflow-y-auto w-56 shrink-0 border-r border-sidebar-border",
       )}
     >
       {/* Logo */}
@@ -56,7 +56,7 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
         <div className="flex items-center gap-2.5">
           <img src="/docklite-icon.svg" alt="DockLite" className="w-8 h-8" />
           <div>
-            <h1 className="text-sm font-mono font-bold text-sidebar-accent-foreground tracking-tight">DockLite</h1>
+            <div className="text-sm font-mono font-bold text-sidebar-accent-foreground tracking-tight">DockLite</div>
             <p className="text-[10px] text-muted-foreground font-mono">Docker GUI</p>
           </div>
         </div>
@@ -65,7 +65,9 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
       {/* Navigation */}
       <nav className="flex-1 p-3 space-y-0.5" aria-label="Primary navigation">
         {navItems.map((item) => {
-          const isActive = location.pathname === item.to;
+          const isActive =
+            location.pathname === item.to ||
+            (item.to === "/containers" && location.pathname.startsWith("/containers/"));
           return (
             <NavLink
               key={item.to}
@@ -75,7 +77,7 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
                 "flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors",
                 isActive
                   ? "bg-sidebar-accent text-primary font-medium"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               )}
             >
               <item.icon className="w-4 h-4" />
@@ -92,9 +94,9 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
           onClick={onNavigate}
           className={cn(
             "flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors",
-            location.pathname === '/settings'
+            location.pathname === "/settings"
               ? "bg-sidebar-accent text-primary"
-              : "text-sidebar-foreground hover:bg-sidebar-accent"
+              : "text-sidebar-foreground hover:bg-sidebar-accent",
           )}
         >
           <Settings className="w-4 h-4" />
@@ -129,8 +131,8 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
               <AlertDialogHeader>
                 <AlertDialogTitle>Quit DockLite?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This stops the DockLite background server. Your containers keep running — they're
-                  managed by the Docker engine, not this app. Relaunch anytime from the DockLite icon.
+                  This stops the DockLite background server. Your containers keep running — they're managed by the
+                  Docker engine, not this app. Relaunch anytime from the DockLite icon.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -148,9 +150,16 @@ export function AppSidebar({ variant = "desktop", onNavigate }: AppSidebarProps)
             </AlertDialogContent>
           </AlertDialog>
         ) : null}
-        <div className="mt-3 px-3">
+        <div className="mt-3 px-3 engine-caption">
+          <strong>{engineQuery.data?.engineLabel || engineQuery.data?.selectedEngineId}</strong>
+          <small title={engineQuery.data?.endpoint}>{engineQuery.data?.endpoint}</small>
           <div className="flex items-center gap-1.5">
-            <span className={cn("w-1.5 h-1.5 rounded-full", isConnected ? "bg-success animate-pulse-dot motion-reduce:animate-none" : "bg-destructive")} />
+            <span
+              className={cn(
+                "w-1.5 h-1.5 rounded-full",
+                isConnected ? "bg-success animate-pulse-dot motion-reduce:animate-none" : "bg-destructive",
+              )}
+            />
             <span className="text-[10px] font-mono text-muted-foreground">
               {engineQuery.isLoading ? "Checking engine..." : isConnected ? "Engine connected" : "Engine disconnected"}
             </span>

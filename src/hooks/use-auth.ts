@@ -1,17 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  getAuthConfig,
-  getAuthSession,
-  login,
-  logout,
-  setLoginRequired,
-  updateCredentials,
-} from "@/lib/api/resources";
+import { getAuthConfig, getAuthSession, login, logout, setLoginRequired, updateCredentials } from "@/lib/api/resources";
 import { resetAuthRuntimeState, setAuthRuntimeState } from "@/lib/api/client";
-import type {
-  AuthLoginPayload,
-  UpdateCredentialsPayload,
-} from "@/lib/api/types";
+import type { AuthLoginPayload, UpdateCredentialsPayload } from "@/lib/api/types";
 
 export const authSessionQueryKey = ["auth-session"] as const;
 export const authConfigQueryKey = ["auth-config"] as const;
@@ -19,6 +9,8 @@ export const authConfigQueryKey = ["auth-config"] as const;
 export function useAuthSession() {
   return useQuery({
     queryKey: authSessionQueryKey,
+    staleTime: 3000,
+    refetchOnWindowFocus: "always",
     queryFn: async () => {
       const session = await getAuthSession();
 

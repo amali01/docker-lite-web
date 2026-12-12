@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
-describe("Volumes compose grouping", () => {
+describe("Volumes name grouping", () => {
   it("collapses same-project volumes into one group and keeps a solo volume flat", async () => {
     mockList("/api/volumes", [
       { name: "myapp-db", driver: "local", mountpoint: "/v/myapp-db", created: "2026-03-30", size: "1 GB", inUse: true },
@@ -41,7 +41,7 @@ describe("Volumes compose grouping", () => {
 
     await waitFor(() => expect(screen.getByText("myapp")).toBeInTheDocument());
     // exactly one compose group formed; the solo volume did not become one
-    expect(screen.getAllByText(/Compose Stack/)).toHaveLength(1);
+    expect(screen.getAllByText(/Name group/)).toHaveLength(1);
     expect(screen.getByText("standalone")).toBeInTheDocument();
   });
 });
@@ -57,7 +57,7 @@ describe("Networks compose grouping", () => {
     renderWithProviders(<Networks />);
 
     await waitFor(() => expect(screen.getByText("myapp")).toBeInTheDocument());
-    expect(screen.getAllByText(/Compose Stack/)).toHaveLength(1);
+    expect(screen.getAllByText(/Name group/)).toHaveLength(1);
     // the default bridge network is rendered but tagged default (ungroupable)
     expect(screen.getAllByText("bridge").length).toBeGreaterThan(0);
     expect(screen.getAllByText("default").length).toBeGreaterThan(0);
@@ -75,7 +75,7 @@ describe("Images compose grouping", () => {
     renderWithProviders(<Images />);
 
     await waitFor(() => expect(screen.getByText("myapp")).toBeInTheDocument());
-    expect(screen.getAllByText(/Compose Stack/)).toHaveLength(1);
+    expect(screen.getAllByText(/Name group/)).toHaveLength(1);
     expect(screen.getAllByText(/<none>/).length).toBeGreaterThan(0);
   });
 });

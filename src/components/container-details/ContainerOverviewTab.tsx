@@ -1,3 +1,5 @@
+import { PortLinks } from "../PortLinks";
+import { engineHostFromEndpoint } from "@/lib/port-links";
 import { HardDrive, Network, Tags } from "lucide-react";
 import { ContainerActionButtons, type ContainerActionButtonsAction } from "@/components/ContainerActionButtons";
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +8,8 @@ import type { ContainerDetails, ContainerSummary } from "@/lib/api/types";
 
 interface ContainerOverviewTabProps {
   details: ContainerDetails;
+  busy?: boolean;
+  endpoint?: string;
   /**
    * Required on purpose. Quick Actions used to be wired to a `() => {}`
    * placeholder, so every button here silently did nothing; making the handler
@@ -14,14 +18,23 @@ interface ContainerOverviewTabProps {
   onAction: (action: ContainerActionButtonsAction, container: ContainerSummary) => void;
 }
 
-export function ContainerOverviewTab({ details, onAction }: ContainerOverviewTabProps) {
+export function ContainerOverviewTab({ details, onAction, busy, endpoint }: ContainerOverviewTabProps) {
   const { summary } = details;
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <ContainerStatsMiniChart label="CPU" value={summary.cpuPercent === null ? "—" : `${summary.cpuPercent}%`} percent={summary.cpuPercent} />
-        <ContainerStatsMiniChart label="Memory" value={summary.memUsage ?? "—"} percent={summary.memPercent} tone="warning" />
+        <ContainerStatsMiniChart
+          label="CPU"
+          value={summary.cpuPercent === null ? "—" : `${summary.cpuPercent}%`}
+          percent={summary.cpuPercent}
+        />
+        <ContainerStatsMiniChart
+          label="Memory"
+          value={summary.memUsage ?? "—"}
+          percent={summary.memPercent}
+          tone="warning"
+        />
         <ContainerStatsMiniChart label="Network I/O" value={summary.netIO ?? "—"} />
         <ContainerStatsMiniChart label="Block I/O" value={summary.blockIO ?? "—"} />
       </div>
@@ -43,11 +56,19 @@ export function ContainerOverviewTab({ details, onAction }: ContainerOverviewTab
             </div>
             <div>
               <p className="mb-1 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">Ports</p>
-              <p className="font-mono text-sm text-foreground break-all">{summary.ports || "No published ports"}</p>
+              <div className="font-mono text-sm text-foreground break-all">
+                {summary.ports ? (
+                  <PortLinks ports={summary.ports} engineHost={engineHostFromEndpoint(endpoint)} />
+                ) : (
+                  "No published ports"
+                )}
+              </div>
             </div>
             <div>
               <p className="mb-1 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">Created</p>
-              <p className="font-mono text-sm text-foreground break-all">{summary.created}</p>
+              <p className="font-mono text-sm text-foreground break-all">
+                <time title={summary.created}>{new Date(summary.created).toLocaleString()}</time>
+              </p>
             </div>
           </div>
 
@@ -59,7 +80,10 @@ export function ContainerOverviewTab({ details, onAction }: ContainerOverviewTab
             <div className="space-y-2">
               {details.mounts.length > 0 ? (
                 details.mounts.map((mount) => (
-                  <div key={`${mount.source}-${mount.destination}`} className="rounded-md border border-border/70 bg-background/60 p-3">
+                  <div
+                    key={`${mount.source}-${mount.destination}`}
+                    className="rounded-md border border-border/70 bg-background/60 p-3"
+                  >
                     <div className="font-mono text-sm text-foreground break-all">
                       {mount.source} <span className="text-muted-foreground">→</span> {mount.destination}
                     </div>
@@ -91,7 +115,7 @@ export function ContainerOverviewTab({ details, onAction }: ContainerOverviewTab
               <Network className="h-3.5 w-3.5" />
               Quick Actions
             </div>
-            <ContainerActionButtons container={summary} showDetailsLink={false} onAction={onAction} />
+            <ContainerActionButtons disabled={busy} container={summary} showDetailsLink={false} onAction={onAction} />
           </div>
 
           <div>

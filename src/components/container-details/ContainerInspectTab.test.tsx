@@ -22,7 +22,7 @@ describe("ContainerInspectTab", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 
     render(<ContainerInspectTab inspect={inspect} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy full JSON" }));
 
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(JSON.stringify(inspect.raw, null, 2)));
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -40,7 +40,7 @@ describe("ContainerInspectTab", () => {
     process.on("unhandledRejection", onUnhandledRejection);
 
     render(<ContainerInspectTab inspect={inspect} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy full JSON" }));
 
     await vi.waitFor(() => expect(document.execCommand).toHaveBeenCalledWith("copy"));
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -60,7 +60,7 @@ describe("ContainerInspectTab", () => {
     process.on("unhandledRejection", onUnhandledRejection);
 
     render(<ContainerInspectTab inspect={inspect} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy full JSON" }));
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();

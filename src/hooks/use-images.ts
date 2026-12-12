@@ -7,10 +7,14 @@ export function useImages() {
   return useResourceList(imagesQueryKey, listImages);
 }
 
-export function usePullImage() {
-  return useInvalidatingMutation(imagesQueryKey, pullImage);
+export function usePullImage(onProgress?: (message: string) => void) {
+  return useInvalidatingMutation(imagesQueryKey, (payload: Parameters<typeof pullImage>[0]) =>
+    pullImage(payload, onProgress),
+  );
 }
 
 export function useRemoveImage() {
-  return useInvalidatingMutation(imagesQueryKey, removeImage);
+  return useInvalidatingMutation(imagesQueryKey, ({ id, tags, tag }: { id: string; tags?: string[]; tag?: string }) =>
+    removeImage(id, tags, tag),
+  );
 }

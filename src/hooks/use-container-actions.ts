@@ -1,3 +1,4 @@
+import { useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { destructiveActionLabel, type DestructiveConfirmation } from "@/components/ConfirmDestructiveDialog";
@@ -10,7 +11,13 @@ import {
   useStartContainer,
   useStopContainer,
 } from "@/hooks/use-containers";
-import { rebuildContainer, removeContainer, restartContainer, startContainer, stopContainer } from "@/lib/api/resources";
+import {
+  rebuildContainer,
+  removeContainer,
+  restartContainer,
+  startContainer,
+  stopContainer,
+} from "@/lib/api/resources";
 import { ContainerSummary } from "@/lib/api/types";
 import { pluralize, runBulkAction, type BulkActionOutcome } from "@/lib/bulk-action";
 
@@ -21,7 +28,7 @@ const PAST_TENSE: Record<ContainerAction, string> = {
   start: "Started",
   stop: "Stopped",
   restart: "Restarted",
-  rebuild: "Refreshed",
+  rebuild: "Recreated",
   remove: "Removed",
 };
 
@@ -76,12 +83,12 @@ export function describeContainerRemoval(containers: ContainerSummary[], project
 /** Rebuild destroys the container and recreates it, so it is confirmed like a delete. */
 function describeContainerRebuild(container: ContainerSummary): DestructiveConfirmation {
   return {
-    title: "Rebuild container?",
+    title: "Pull and recreate container?",
     description:
       "DockLite pulls a fresh copy of the image, then destroys this container and recreates it with the same settings.",
     items: [container.name],
     consequence: `The current container is force-removed once the replacement is up. ${writableLayerWarning(1)}`,
-    confirmLabel: "Rebuild container",
+    confirmLabel: "Pull and recreate container",
   };
 }
 
@@ -115,19 +122,26 @@ export function useContainerActions() {
     }
   };
 
+  const locks = useRef(new Set<string>());
+  const [busy, setBusy] = useState(new Set<string>());
+  const [progress, setProgress] = useState("");
   const runAction = async (action: ContainerAction, container: ContainerSummary): Promise<boolean> => {
+    if (locks.current.has(container.id)) return false;
     if (NEEDS_CONFIRMATION.includes(action)) {
-      const request = action === "rebuild" ? describeContainerRebuild(container) : describeContainerRemoval([container]);
+      const request =
+        action === "rebuild" ? describeContainerRebuild(container) : describeContainerRemoval([container]);
 
       if (!(await confirm(request))) {
         return false;
       }
     }
 
+    locks.current.add(container.id);
+    setBusy(new Set(locks.current));
     try {
       if (action === "rebuild") {
         // Rebuild pulls and recreates; say something before the long wait.
-        toast.info(`Refreshing ${container.name}...`);
+        toast.info(`Pulling image and recreating ${container.name}...`);
       }
 
       await mutate(action, container.id);
@@ -136,6 +150,9 @@ export function useContainerActions() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Docker action failed");
       return false;
+    } finally {
+      locks.current.delete(container.id);
+      setBusy(new Set(locks.current));
     }
   };
 
@@ -150,11 +167,15 @@ export function useContainerActions() {
     }
 
     return runBulkAction(containers, (container) => CONTAINER_API[action](container.id), {
+      onProgress: (n) => setProgress(action + " · " + n + " of " + containers.length),
       verb: PAST_TENSE[action],
       noun: "container",
       ...(context ? { context } : {}),
-    }).finally(() => invalidateContainerQueries(queryClient));
+    }).finally(async () => {
+      setProgress("");
+      await invalidateContainerQueries(queryClient);
+    });
   };
 
-  return { runAction, runBulk, confirm, confirmationDialog };
+  return { busy, progress, runAction, runBulk, confirm, confirmationDialog };
 }

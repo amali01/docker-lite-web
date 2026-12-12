@@ -155,6 +155,7 @@ describe("Containers Page", () => {
     renderWithProviders(<Containers />);
     expect(await screen.findByText("sportseventhub")).toBeInTheDocument();
     expect(screen.getByText("2 containers")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "redis" })).toHaveAttribute("title", "sportseventhub-redis");
   });
 
   it("filters containers by name", async () => {
@@ -339,14 +340,14 @@ describe("Containers Page", () => {
   it("confirms a rebuild, which destroys and recreates the container", async () => {
     renderWithProviders(<Containers />);
     const row = (await screen.findByText("nginx-proxy")).closest("tr");
-    fireEvent.click(within(row!).getByTitle("Refresh container"));
+    fireEvent.click(within(row!).getByTitle("Pull and recreate container"));
 
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveAccessibleName("Rebuild container?");
+    expect(dialog).toHaveAccessibleName("Pull and recreate container?");
     expect(within(dialog).getByText("nginx-proxy")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/rebuild"), expect.anything());
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rebuild container" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Pull and recreate container" }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

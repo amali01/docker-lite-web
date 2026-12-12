@@ -172,8 +172,8 @@ describe("ContainerDetails route", () => {
 
     expect(screen.getByText("Loading container details")).toBeInTheDocument();
     expect(useContainerDetailsMock).toHaveBeenCalledWith("container-123");
-    expect(useContainerInspectMock).toHaveBeenCalledWith("container-123");
-    expect(useContainerStatsMock).toHaveBeenCalledWith("container-123");
+    expect(useContainerInspectMock).not.toHaveBeenCalled();
+    expect(useContainerStatsMock).not.toHaveBeenCalled();
   });
 
   it("shows the engine error while dependent queries remain pending", () => {
@@ -243,7 +243,7 @@ describe("ContainerDetails route", () => {
 
     expect(screen.getByRole("link", { name: "Back to containers" })).toHaveAttribute("href", "/containers");
     expect(screen.getByText("nginx-proxy")).toBeInTheDocument();
-    expect(screen.getByText("0.0.0.0:80->80/tcp, 443/tcp")).toBeInTheDocument();
+    expect(screen.getByText("0.0.0.0:80->80/tcp")).toBeInTheDocument();
     expect(screen.getByText("unix:///var/run/docker.sock")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Overview" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Logs" })).toBeInTheDocument();
@@ -294,7 +294,7 @@ describe("ContainerDetails route", () => {
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Inspect" }));
     expect(screen.getByText("Inspect JSON")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy full JSON" })).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Stats" }));
     expect(screen.getByText("Latest sample")).toBeInTheDocument();
@@ -371,13 +371,13 @@ describe("ContainerDetails route", () => {
   it("confirms a rebuild, which destroys and recreates the container", async () => {
     renderLoadedDetails();
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh container nginx-proxy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pull and recreate container nginx-proxy" }));
 
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveAccessibleName("Rebuild container?");
+    expect(dialog).toHaveAccessibleName("Pull and recreate container?");
     expect(rebuildContainerMock).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rebuild container" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Pull and recreate container" }));
 
     await waitFor(() => {
       expect(rebuildContainerMock).toHaveBeenCalledExactlyOnceWith("container-123");
