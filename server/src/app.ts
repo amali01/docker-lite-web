@@ -30,7 +30,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
   const app = express();
   const auth = options.auth ?? new DockLiteAuth();
   const sameOriginMode = options.sameOriginMode ?? false;
-  const resolveBackend = () => engine.getActiveBackend();
+  const resolveBackend = (revision?: string) => engine.getActiveBackend(revision);
 
   // Before CORS: CORS is not mounted in sameOriginMode, and never applies to
   // simple cross-origin POSTs at all. This is the CSRF gate for both modes.

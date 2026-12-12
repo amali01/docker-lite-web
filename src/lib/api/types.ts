@@ -14,6 +14,9 @@ export interface EngineInfo {
   serverTime: string;
   endpoint: string;
   selectedEngineId?: string;
+  engineRevision?: string;
+  engineLabel?: string;
+  mock?: boolean;
   errorMessage?: string;
 }
 
@@ -102,19 +105,34 @@ export interface TcpTlsEngineTargetUpdatePayload {
   keyPath?: string | null;
 }
 
-export type CreateEngineTargetPayload =
-  | LocalEngineTargetPayload
-  | SshEngineTargetPayload
-  | TcpTlsEngineTargetPayload;
+export type CreateEngineTargetPayload = LocalEngineTargetPayload | SshEngineTargetPayload | TcpTlsEngineTargetPayload;
 
 export type UpdateEngineTargetPayload =
-  | LocalEngineTargetUpdatePayload
-  | SshEngineTargetUpdatePayload
-  | TcpTlsEngineTargetUpdatePayload;
+  LocalEngineTargetUpdatePayload | SshEngineTargetUpdatePayload | TcpTlsEngineTargetUpdatePayload;
 
 export type TestEngineTargetPayload = CreateEngineTargetPayload;
 
+export interface RestartPolicy {
+  name: "no" | "always" | "unless-stopped" | "on-failure";
+  retries: number;
+}
+
+export interface LogWatchStatus {
+  state: "connecting" | "watching" | "waiting" | "retrying";
+  matches: number;
+  lastMatch?: { pattern: string; time: string };
+}
+
+export interface ContainerMonitoring {
+  id: string;
+  policy: RestartPolicy;
+  autoRemove: boolean;
+  patterns: string[];
+  watch?: LogWatchStatus;
+}
+
 export interface ContainerSummary {
+  watch?: LogWatchStatus;
   id: string;
   name: string;
   image: string;
@@ -125,6 +143,7 @@ export interface ContainerSummary {
   ports: string;
   created: string;
   cpuPercent: number | null;
+  sampledAt?: string;
   memUsage: string | null;
   memPercent: number | null;
   netIO: string | null;
@@ -179,6 +198,7 @@ export interface ContainerDetails {
 export interface ImageSummary {
   id: string;
   repository: string;
+  tags?: string[];
   tag: string;
   size: string;
   created: string;
@@ -190,7 +210,7 @@ export interface VolumeSummary {
   mountpoint: string;
   created: string;
   size: string;
-  inUse: boolean;
+  inUse: boolean | null;
 }
 
 export interface NetworkSummary {
@@ -242,6 +262,7 @@ export interface CreateNetworkPayload {
 }
 
 export interface ContainerLogLine {
+  sequence?: number;
   time: string;
   msg: string;
 }

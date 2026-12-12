@@ -53,3 +53,6 @@ coverage/
 
 # Runtime state (regenerated at startup; never commit)
 server/data/engine-targets.json
+server/data/*.monitors.json*
+brag-output/
+videos/

@@ -1,3 +1,4 @@
+import type { RestartPolicy } from "../../../src/lib/api/types";
 import { Writable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
@@ -24,7 +25,6 @@ import {
 } from "../types";
 import { createSshDockerConnectionConfig, createTcpTlsDockerConnectionConfig } from "../engine-targets/connection-test";
 import { formatBytes, formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
-import { inferComposeProjectFromName } from "../../../src/lib/compose-project";
 
 const DEFAULT_SOCKET_PATH = process.env.DOCKLITE_DOCKER_SOCKET ?? "/var/run/docker.sock";
 
@@ -159,21 +159,20 @@ export function parseImageReference(reference: string): { repository: string; ta
  * `com.docker.compose.project` is set by Docker Compose itself and cannot be
  * spoofed by an unrelated container's name.
  */
-export function isContainerLabeledForProject(container: { composeProject: string | null }, project: string) {
-  return container.composeProject === project;
+function checkMembership(actual: string[], expected?: string[]) {
+  if (!expected) return;
+  const approved = new Set(expected);
+  if (actual.length !== approved.size || actual.some((id) => !approved.has(id))) {
+    throw new BackendError(
+      409,
+      "membership_changed",
+      "Stack membership changed. Review the updated list and try again.",
+    );
+  }
 }
 
-/**
- * Label-or-name-heuristic project match, for non-destructive (start/stop)
- * actions only. The name heuristic (`inferComposeProjectFromName`) can match
- * an unrelated standalone container that merely shares a name prefix, so it
- * must never gate `remove` — see `applyComposeProjectAction`.
- */
-export function isContainerInProject(container: { composeProject: string | null; name: string }, project: string) {
-  return (
-    isContainerLabeledForProject(container, project) ||
-    inferComposeProjectFromName(normalizeContainerName(container.name)) === project
-  );
+export function isContainerLabeledForProject(container: { composeProject: string | null }, project: string) {
+  return container.composeProject === project;
 }
 
 function getContainerStatus(state?: string, status?: string): ContainerSummary["status"] {
@@ -246,7 +245,8 @@ async function ensureSocketAccessible(socketPath: string) {
 }
 
 function mapInspectMounts(
-  mounts: Array<{ Source?: string; Destination?: string; Type?: string; RW?: boolean; Propagation?: string }> | undefined,
+  mounts:
+    Array<{ Source?: string; Destination?: string; Type?: string; RW?: boolean; Propagation?: string }> | undefined,
 ): ContainerMountSummary[] {
   return (mounts ?? []).map((mount) => ({
     source: mount.Source ?? "",
@@ -257,9 +257,7 @@ function mapInspectMounts(
   }));
 }
 
-function mapInspectPorts(
-  ports: Record<string, DockerInspectPortBinding[] | null> | undefined,
-): ContainerPortBinding[] {
+function mapInspectPorts(ports: Record<string, DockerInspectPortBinding[] | null> | undefined): ContainerPortBinding[] {
   return Object.entries(ports ?? {}).flatMap(([containerPort, bindings]) => {
     const [privatePortText, protocolText = "tcp"] = containerPort.split("/");
     const privatePort = Number(privatePortText);
@@ -318,7 +316,7 @@ function summarizeStats(stats: DockerStatsSnapshot) {
     memoryUsageBytes: realUsage,
     memoryLimit,
     memoryLimitBytes: limit > 0 ? limit : null,
-    memPercent: limit > 0 ? formatPercentage((realUsage / limit) * 100.0) ?? 0 : 0,
+    memPercent: limit > 0 ? (formatPercentage((realUsage / limit) * 100.0) ?? 0) : 0,
     netIO,
   };
 }
@@ -332,7 +330,10 @@ function mapInspectToSummary(details: DockerInspectInfo, stats?: DockerStatsSnap
     composeProject: inspectDetails.Config.Labels?.["com.docker.compose.project"] ?? null,
     composeService: inspectDetails.Config.Labels?.["com.docker.compose.service"] ?? null,
     state: inspectDetails.State?.Status,
-    status: inspectDetails.State?.Status === "running" ? `Up since ${inspectDetails.State.StartedAt}` : inspectDetails.State?.Status,
+    status:
+      inspectDetails.State?.Status === "running"
+        ? `Up since ${inspectDetails.State.StartedAt}`
+        : inspectDetails.State?.Status,
     ports: Object.entries(inspectDetails.NetworkSettings.Ports ?? {}).flatMap(([containerPort, bindings]) => {
       if (!bindings) {
         const [privatePort, protocol] = containerPort.split("/");
@@ -382,15 +383,17 @@ function buildContainerDetailsFromInspect(
     inspect: {
       raw: structuredClone(inspectDetails) as Record<string, unknown>,
     },
-    stats: cpuKnown ? [
-      {
-        sampledAt: new Date().toISOString(),
-        cpuPercent: statSummary.cpuPercent,
-        memoryUsageBytes: statSummary.memoryUsageBytes,
-        memoryLimitBytes: statSummary.memoryLimitBytes,
-        startedAt: inspectDetails.State?.StartedAt,
-      },
-    ] : [],
+    stats: cpuKnown
+      ? [
+          {
+            sampledAt: new Date().toISOString(),
+            cpuPercent: statSummary.cpuPercent,
+            memoryUsageBytes: statSummary.memoryUsageBytes,
+            memoryLimitBytes: statSummary.memoryLimitBytes,
+            startedAt: inspectDetails.State?.StartedAt,
+          },
+        ]
+      : [],
   };
 }
 
@@ -400,6 +403,7 @@ export function createMockBackend(
   endpoint = `unix://${socketPath}`,
 ): DockerBackend {
   const state = cloneMockState();
+  const policies = new Map<string, RestartPolicy>();
 
   return {
     async getEngineInfo() {
@@ -410,6 +414,20 @@ export function createMockBackend(
         selectedEngineId,
         serverTime: new Date().toISOString(),
       };
+    },
+    async readPolicy(id) {
+      const item = state.containers.find((c) => c.id === id);
+      if (!item) throw new BackendError(404, "not_found", "Container not found");
+      return {
+        id,
+        policy: policies.get(id) ?? { name: "no", retries: 0 },
+        autoRemove: false,
+        running: item.status === "running" || item.status === "paused",
+      };
+    },
+    async updatePolicy(id, policy) {
+      await this.readPolicy(id);
+      policies.set(id, policy);
     },
     async listContainers() {
       return state.containers;
@@ -534,11 +552,15 @@ export function createMockBackend(
 
       state.containers.splice(index, 1);
     },
-    async startComposeProject(project) {
+    async startComposeProject(project, ids) {
+      checkMembership(
+        state.containers.filter((c) => c.composeProject === project).map((c) => c.id),
+        ids,
+      );
       let hasMatch = false;
 
       for (const container of state.containers) {
-        if (!isContainerInProject(container, project)) {
+        if (!isContainerLabeledForProject(container, project)) {
           continue;
         }
 
@@ -551,11 +573,15 @@ export function createMockBackend(
         throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
       }
     },
-    async stopComposeProject(project) {
+    async stopComposeProject(project, ids) {
+      checkMembership(
+        state.containers.filter((c) => c.composeProject === project).map((c) => c.id),
+        ids,
+      );
       let hasMatch = false;
 
       for (const container of state.containers) {
-        if (!isContainerInProject(container, project)) {
+        if (!isContainerLabeledForProject(container, project)) {
           continue;
         }
 
@@ -568,7 +594,11 @@ export function createMockBackend(
         throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
       }
     },
-    async removeComposeProject(project) {
+    async removeComposeProject(project, ids) {
+      checkMembership(
+        state.containers.filter((c) => c.composeProject === project).map((c) => c.id),
+        ids,
+      );
       const beforeCount = state.containers.length;
       state.containers = state.containers.filter((container) => !isContainerLabeledForProject(container, project));
 
@@ -576,7 +606,7 @@ export function createMockBackend(
         throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
       }
     },
-    async subscribeToContainerLogs(id, onChunk) {
+    async subscribeToContainerLogs(id, onChunk, live) {
       const container = state.containers.find((item) => item.id === id);
 
       if (!container) {
@@ -589,12 +619,21 @@ export function createMockBackend(
           lines: [{ time: new Date().toISOString(), msg }],
         });
 
-      sendChunk("Starting application...");
-      sendChunk("Listening on 0.0.0.0:3000");
+      if (!live) {
+        sendChunk("Starting application...");
+        sendChunk("Listening on 0.0.0.0:3000");
+      }
 
       const interval = setInterval(() => {
+        if (live && (!state.containers.includes(container) || container.status === "stopped")) {
+          clearInterval(interval);
+          live.onEnd();
+          return;
+        }
+        if (live && container.status !== "running") return;
         sendChunk(`[INFO] heartbeat ${new Date().toISOString()}`);
       }, 1500);
+      interval.unref?.();
 
       return async () => {
         clearInterval(interval);
@@ -621,14 +660,20 @@ export function createMockBackend(
       state.images.unshift(image);
       return image;
     },
-    async removeImage(id) {
+    async removeImage(id, tag) {
       const index = state.images.findIndex((item) => item.id === id);
 
       if (index === -1) {
         throw new BackendError(404, "not_found", "Image not found");
       }
 
-      state.images.splice(index, 1);
+      if (tag) {
+        const image = state.images[index];
+        if (!image.tags?.includes(tag) || image.tags.length < 2)
+          throw new BackendError(409, "tags_changed", "Cannot remove this tag");
+        image.tags = image.tags.filter((value) => value !== tag);
+        Object.assign(image, parseImageReference(image.tags[0]));
+      } else state.images.splice(index, 1);
     },
     async listVolumes() {
       return state.volumes;
@@ -695,57 +740,69 @@ export function createMockBackend(
   };
 }
 
-
 type ContainerStatsRow = {
+  sampledAt: string;
   cpuPercent: number;
   memUsage: string | null;
   memPercent: number | null;
   netIO: string | null;
 };
 
-async function getStatsMap(runningContainers: Array<{ Id: string }>, docker: Pick<Docker, "getContainer">) {
+async function getStatsMap(
+  runningContainers: Array<{ Id: string }>,
+  docker: Pick<Docker, "getContainer">,
+  publish: (id: string, row: ContainerStatsRow) => void,
+) {
   const statsMap = new Map<string, ContainerStatsRow>();
-  await Promise.all(runningContainers.map(async (container) => {
-    try {
-      const stats = (await docker.getContainer(container.Id).stats({ stream: false })) as DockerStatsSnapshot;
-      
-      let cpuPercent = 0;
-      const cpuDelta = stats.cpu_stats.cpu_usage.total_usage - stats.precpu_stats.cpu_usage.total_usage;
-      const systemDelta = stats.cpu_stats.system_cpu_usage - stats.precpu_stats.system_cpu_usage;
-      if (systemDelta > 0 && cpuDelta > 0) {
-        const numCpus = stats.cpu_stats.online_cpus || stats.cpu_stats.cpu_usage.percpu_usage?.length || 1;
-        cpuPercent = (cpuDelta / systemDelta) * numCpus * 100.0;
-      }
-      
-      const usage = stats.memory_stats.usage || 0;
-      const cache = stats.memory_stats.stats?.cache || stats.memory_stats.stats?.inactive_file || 0;
-      const realUsage = Math.max(0, usage - cache);
-      const limit = stats.memory_stats.limit || 0;
-      const memUsage: string | null = limit ? `${formatBytes(realUsage)} / ${formatBytes(limit)}` : formatBytes(realUsage);
-      
-      let memPercent: number | null = null;
-      if (limit > 0) {
-        memPercent = (realUsage / limit) * 100.0;
-      }
-      
-      let netIO: string | null = null;
-      if (stats.networks) {
-        let totalRx = 0;
-        let totalTx = 0;
-        for (const [, networkData] of Object.entries(stats.networks) as Array<[string, DockerNetworkStats]>) {
-          totalRx += networkData.rx_bytes || 0;
-          totalTx += networkData.tx_bytes || 0;
+  const queue = runningContainers.values();
+  async function sampleNext() {
+    for (const container of queue) {
+      try {
+        const stats = (await docker.getContainer(container.Id).stats({ stream: false })) as DockerStatsSnapshot;
+
+        let cpuPercent = 0;
+        const cpuDelta = stats.cpu_stats.cpu_usage.total_usage - stats.precpu_stats.cpu_usage.total_usage;
+        const systemDelta = stats.cpu_stats.system_cpu_usage - stats.precpu_stats.system_cpu_usage;
+        if (systemDelta > 0 && cpuDelta > 0) {
+          const numCpus = stats.cpu_stats.online_cpus || stats.cpu_stats.cpu_usage.percpu_usage?.length || 1;
+          cpuPercent = (cpuDelta / systemDelta) * numCpus * 100.0;
         }
-        const rxMB = totalRx / (1024 * 1024);
-        const txMB = totalTx / (1024 * 1024);
-        netIO = `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
+
+        const usage = stats.memory_stats.usage || 0;
+        const cache = stats.memory_stats.stats?.cache || stats.memory_stats.stats?.inactive_file || 0;
+        const realUsage = Math.max(0, usage - cache);
+        const limit = stats.memory_stats.limit || 0;
+        const memUsage: string | null = limit
+          ? `${formatBytes(realUsage)} / ${formatBytes(limit)}`
+          : formatBytes(realUsage);
+
+        let memPercent: number | null = null;
+        if (limit > 0) {
+          memPercent = (realUsage / limit) * 100.0;
+        }
+
+        let netIO: string | null = null;
+        if (stats.networks) {
+          let totalRx = 0;
+          let totalTx = 0;
+          for (const [, networkData] of Object.entries(stats.networks) as Array<[string, DockerNetworkStats]>) {
+            totalRx += networkData.rx_bytes || 0;
+            totalTx += networkData.tx_bytes || 0;
+          }
+          const rxMB = totalRx / (1024 * 1024);
+          const txMB = totalTx / (1024 * 1024);
+          netIO = `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
+        }
+
+        const row = { cpuPercent, memUsage, memPercent, netIO, sampledAt: new Date().toISOString() };
+        statsMap.set(container.Id, row);
+        publish(container.Id, row);
+      } catch {
+        // ignore errors for dead containers
       }
-      
-      statsMap.set(container.Id, { cpuPercent, memUsage, memPercent, netIO });
-    } catch {
-      // ignore errors for dead containers
     }
-  }));
+  }
+  await Promise.all(Array.from({ length: Math.min(8, runningContainers.length) }, sampleNext));
   return statsMap;
 }
 
@@ -887,7 +944,10 @@ export function readUndeclaredContainerConfig(config: object): {
  * Only the first endpoint can be declared at create time — Docker rejects a
  * create that names more than one — so the caller attaches the rest afterwards.
  */
-export function buildRecreateOptions(details: Docker.ContainerInspectInfo, name: string): Docker.ContainerCreateOptions {
+export function buildRecreateOptions(
+  details: Docker.ContainerInspectInfo,
+  name: string,
+): Docker.ContainerCreateOptions {
   const config = details.Config;
   const shortId = details.Id.slice(0, 12);
   const [firstEndpoint] = Object.entries(buildEndpointsConfig(details));
@@ -943,6 +1003,7 @@ export async function createDockerBackend(
         return {
           id: image.Id,
           repository,
+          tags: image.RepoTags ?? [],
           tag,
           size: formatBytes(image.Size) ?? "unknown",
           created: formatCreatedDate(formatUnixDate(image.Created)),
@@ -992,44 +1053,26 @@ export async function createDockerBackend(
     return containers.filter((container) => (container.Labels?.["com.docker.compose.project"] ?? null) === project);
   }
 
-  /**
-   * Label-or-name-heuristic lookup, for non-destructive start/stop only:
-   * reversible, and matches what the UI shows grouped under the project.
-   */
-  async function listProjectContainers(project: string) {
-    const containers = await docker.listContainers({ all: true });
-    return containers.filter((container) => {
-      const labeledProject = container.Labels?.["com.docker.compose.project"] ?? null;
-      const inferredProject = inferComposeProjectFromName(
-        normalizeContainerName(container.Names?.[0] ?? container.Id.slice(0, 12)),
-      );
-      return labeledProject === project || inferredProject === project;
-    });
-  }
-
-  /**
-   * `stats({ stream: false })` blocks the daemon for ~1s per container while it
-   * computes a CPU delta, and `listContainers` fans one out per running
-   * container. Every open browser tab polling the list multiplied that fan-out
-   * (M8 in CODE-AUDIT.md), so concurrent and closely-spaced callers share a
-   * single result instead.
-   *
-   * ponytail: stale-while-revalidate over a fixed TTL, not a streaming
-   * subscription. Once a map exists it is always returned at once; past
-   * STATS_CACHE_TTL_MS one background fan-out refreshes it, so a poll never
-   * waits ~2s on the daemon (only the very first call does). Ceiling — values
-   * can be one refresh old, and a container that just started shows no stats
-   * until the next refresh lands. Upgrade path: one long-lived
-   * `stats({ stream: true })` subscription per container feeding this same map.
-   */
+  // Collect metrics independently of inventory. Each engine shares one bounded refresh.
   const STATS_CACHE_TTL_MS = 8_000;
   let cachedStats = new Map<string, ContainerStatsRow>();
   let cachedStatsAt = 0;
   let inFlightStats: Promise<Map<string, ContainerStatsRow>> | null = null;
 
+  let sampleEpoch = 0;
+  function forgetSample(id: string) {
+    sampleEpoch++;
+    for (const key of cachedStats.keys()) if (key.startsWith(id)) cachedStats.delete(key);
+    cachedStatsAt = 0;
+  }
+
   function refreshStatsMap(runningContainers: Array<{ Id: string }>) {
-    inFlightStats ??= getStatsMap(runningContainers, docker)
+    const epoch = sampleEpoch;
+    inFlightStats ??= getStatsMap(runningContainers, docker, (id, row) => {
+      if (epoch === sampleEpoch) cachedStats.set(id, row);
+    })
       .then((stats) => {
+        if (epoch !== sampleEpoch) return cachedStats;
         // getStatsMap drops a container whose sample failed; keep its previous sample instead of blanking it.
         for (const { Id } of runningContainers) {
           const previous = cachedStats.get(Id);
@@ -1047,7 +1090,9 @@ export async function createDockerBackend(
 
   async function getCachedStatsMap(runningContainers: Array<{ Id: string }>) {
     if (cachedStatsAt === 0) {
-      return await refreshStatsMap(runningContainers);
+      // A cold page can use already resolved samples, but never wait a full CPU interval.
+      await Promise.race([refreshStatsMap(runningContainers), new Promise<void>((resolve) => setTimeout(resolve, 35))]);
+      return cachedStats;
     }
     // A container that started since the last fan-out gets an early refresh.
     // shortcut: one that starts while a fan-out is in flight waits one more poll (~10 s) for numbers, and one
@@ -1124,17 +1169,27 @@ export async function createDockerBackend(
     return entry;
   }
 
-  async function pullImageReference(reference: string) {
+  async function pullImageReference(reference: string, onProgress?: (message: string) => void) {
     const stream = await docker.pull(reference);
     await new Promise<void>((resolve, reject) => {
-      docker.modem.followProgress(stream, (error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
+      docker.modem.followProgress(
+        stream,
+        (error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
 
-        resolve();
-      });
+          resolve();
+        },
+        (event: { status?: string; progressDetail?: { current?: number; total?: number } }) => {
+          if (!event.status || !onProgress) return;
+          const { current, total } = event.progressDetail ?? {};
+          onProgress(
+            event.status + (total && current != null ? " · layer " + Math.round((current / total) * 100) + "%" : ""),
+          );
+        },
+      );
     });
   }
 
@@ -1181,9 +1236,12 @@ export async function createDockerBackend(
     return failure;
   }
 
-  async function applyComposeProjectAction(project: string, action: "start" | "stop" | "remove") {
-    const projectContainers =
-      action === "remove" ? await listLabeledProjectContainers(project) : await listProjectContainers(project);
+  async function applyComposeProjectAction(project: string, action: "start" | "stop" | "remove", ids?: string[]) {
+    const projectContainers = await listLabeledProjectContainers(project);
+    checkMembership(
+      projectContainers.map((c) => c.Id.slice(0, 12)),
+      ids,
+    );
 
     if (projectContainers.length === 0) {
       throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
@@ -1195,11 +1253,13 @@ export async function createDockerBackend(
       try {
         if (action === "start") {
           await container.start();
+          forgetSample(container.id);
           continue;
         }
 
         if (action === "stop") {
           await container.stop();
+          forgetSample(container.id);
           continue;
         }
 
@@ -1256,7 +1316,7 @@ export async function createDockerBackend(
     async listContainers() {
       try {
         const containers = await docker.listContainers({ all: true });
-        const runningContainers = containers.filter(c => c.State === "running");
+        const runningContainers = containers.filter((c) => c.State === "running");
         const statsMap = await getCachedStatsMap(runningContainers);
 
         return containers.map((container) => {
@@ -1275,6 +1335,7 @@ export async function createDockerBackend(
             createdAt: formatUnixDate(container.Created),
           });
           if (stats) {
+            summary.sampledAt = stats.sampledAt;
             summary.cpuPercent = formatPercentage(stats.cpuPercent);
             summary.memUsage = stats.memUsage;
             summary.memPercent = formatPercentage(stats.memPercent);
@@ -1303,7 +1364,9 @@ export async function createDockerBackend(
             });
           }
           try {
-            const oneSample = (await docker.getContainer(details.Id).stats({ stream: false, "one-shot": true })) as DockerStatsSnapshot;
+            const oneSample = (await docker
+              .getContainer(details.Id)
+              .stats({ stream: false, "one-shot": true })) as DockerStatsSnapshot;
             return buildContainerDetailsFromInspect(details, oneSample, false);
           } catch (oneShotError) {
             // The full sample may still succeed: wait for it rather than fail the page; if it fails too, report the first error.
@@ -1362,13 +1425,16 @@ export async function createDockerBackend(
           return ports;
         }, {});
 
-        const portBindings = payload.ports.reduce<Record<string, Array<{ HostIp: string; HostPort: string }>>>((bindings, port) => {
-          if (port.host && port.container) {
-            bindings[`${port.container}/${port.protocol ?? "tcp"}`] = [{ HostIp: "0.0.0.0", HostPort: port.host }];
-          }
+        const portBindings = payload.ports.reduce<Record<string, Array<{ HostIp: string; HostPort: string }>>>(
+          (bindings, port) => {
+            if (port.host && port.container) {
+              bindings[`${port.container}/${port.protocol ?? "tcp"}`] = [{ HostIp: "0.0.0.0", HostPort: port.host }];
+            }
 
-          return bindings;
-        }, {});
+            return bindings;
+          },
+          {},
+        );
 
         const container = await docker.createContainer({
           Image: payload.image.trim(),
@@ -1384,6 +1450,7 @@ export async function createDockerBackend(
         });
 
         await container.start();
+        forgetSample(container.id);
         return await getContainerSummaryById(container.id);
       } catch (error) {
         throw createBackendError(error);
@@ -1393,6 +1460,7 @@ export async function createDockerBackend(
       try {
         const container = docker.getContainer(id);
         await container.start();
+        forgetSample(container.id);
         return await getContainerSummaryById(id);
       } catch (error) {
         throw createBackendError(error);
@@ -1402,6 +1470,7 @@ export async function createDockerBackend(
       try {
         const container = docker.getContainer(id);
         await container.stop();
+        forgetSample(container.id);
         return await getContainerSummaryById(id);
       } catch (error) {
         throw createBackendError(error);
@@ -1411,6 +1480,7 @@ export async function createDockerBackend(
       try {
         const container = docker.getContainer(id);
         await container.restart();
+        forgetSample(container.id);
         return await getContainerSummaryById(id);
       } catch (error) {
         throw createBackendError(error);
@@ -1492,7 +1562,9 @@ export async function createDockerBackend(
       } catch (error) {
         // The replacement is up and serving; a leftover superseded container is
         // a cleanup problem, not a reason to fail the request.
-        console.warn(`Rebuild of '${name}': replacement is running but '${supersededName}' could not be removed (${getErrorMessage(error)})`);
+        console.warn(
+          `Rebuild of '${name}': replacement is running but '${supersededName}' could not be removed (${getErrorMessage(error)})`,
+        );
       }
 
       return await getContainerSummaryById(replacement.id);
@@ -1505,28 +1577,55 @@ export async function createDockerBackend(
         throw createBackendError(error);
       }
     },
-    async startComposeProject(project) {
+    async startComposeProject(project, ids) {
       try {
-        await applyComposeProjectAction(project, "start");
+        await applyComposeProjectAction(project, "start", ids);
       } catch (error) {
         throw createBackendError(error);
       }
     },
-    async stopComposeProject(project) {
+    async stopComposeProject(project, ids) {
       try {
-        await applyComposeProjectAction(project, "stop");
+        await applyComposeProjectAction(project, "stop", ids);
       } catch (error) {
         throw createBackendError(error);
       }
     },
-    async removeComposeProject(project) {
+    async removeComposeProject(project, ids) {
       try {
-        await applyComposeProjectAction(project, "remove");
+        await applyComposeProjectAction(project, "remove", ids);
       } catch (error) {
         throw createBackendError(error);
       }
     },
-    async subscribeToContainerLogs(id, onChunk) {
+    async readPolicy(id) {
+      try {
+        const info = await docker.getContainer(id).inspect();
+        const policy = info.HostConfig.RestartPolicy;
+        const name = policy?.Name || "no";
+        if (name !== "no" && name !== "always" && name !== "unless-stopped" && name !== "on-failure") {
+          throw new BackendError(409, "unsupported_policy", "This container has an unsupported restart policy.");
+        }
+        return {
+          id: info.Id,
+          policy: { name, retries: policy?.MaximumRetryCount ?? 0 },
+          autoRemove: !!info.HostConfig.AutoRemove,
+          running: info.State.Running,
+        };
+      } catch (error) {
+        throw createContainerNotFoundError(error);
+      }
+    },
+    async updatePolicy(id, policy) {
+      try {
+        await docker
+          .getContainer(id)
+          .update({ RestartPolicy: { Name: policy.name, MaximumRetryCount: policy.retries } });
+      } catch (error) {
+        throw createContainerNotFoundError(error);
+      }
+    },
+    async subscribeToContainerLogs(id, onChunk, live) {
       try {
         const container = docker.getContainer(id);
         const info = await container.inspect();
@@ -1535,7 +1634,7 @@ export async function createDockerBackend(
           stdout: true,
           stderr: true,
           timestamps: true,
-          tail: 500
+          tail: live ? 0 : 500,
         });
 
         let buffer = "";
@@ -1558,17 +1657,15 @@ export async function createDockerBackend(
             discardingLine = true;
           }
 
-          const parsedLines = lines
-            .filter(Boolean)
-            .map((raw) => {
-              const line = raw.length > maxPendingLineLength ? `${raw.slice(0, maxPendingLineLength)} [truncated]` : raw;
-              const firstSpace = line.indexOf(" ");
-              const rawMsg = (firstSpace === -1 ? line : line.slice(firstSpace + 1)).replace(/\r$/, "");
-              return {
-                time: firstSpace === -1 ? new Date().toISOString() : line.slice(0, firstSpace),
-                msg: rawMsg.replace(ANSI_ESCAPE_SEQUENCE, ""),
-              };
-            });
+          const parsedLines = lines.filter(Boolean).map((raw) => {
+            const line = raw.length > maxPendingLineLength ? `${raw.slice(0, maxPendingLineLength)} [truncated]` : raw;
+            const firstSpace = line.indexOf(" ");
+            const rawMsg = (firstSpace === -1 ? line : line.slice(firstSpace + 1)).replace(/\r$/, "");
+            return {
+              time: firstSpace === -1 ? new Date().toISOString() : line.slice(0, firstSpace),
+              msg: rawMsg.replace(ANSI_ESCAPE_SEQUENCE, ""),
+            };
+          });
 
           if (parsedLines.length > 0) {
             onChunk({ containerId: id, lines: parsedLines });
@@ -1578,17 +1675,21 @@ export async function createDockerBackend(
         if (info.Config.Tty) {
           (stream as NodeJS.ReadableStream).on("data", (chunk: Buffer) => handleStringData(chunk.toString("utf8")));
         } else {
-          
           const outStream = new Writable({
             write(chunk: Buffer, encoding: string, callback: () => void) {
               handleStringData(chunk.toString("utf8"));
               callback();
-            }
+            },
           });
           docker.modem.demuxStream(stream, outStream, outStream);
         }
 
+        if (live) {
+          stream.once("end", live.onEnd);
+          stream.once("close", live.onEnd);
+        }
         (stream as NodeJS.ReadableStream).on("error", (error: unknown) => {
+          if (live) return live.onEnd();
           onChunk({
             containerId: id,
             lines: [{ time: new Date().toISOString(), msg: `[ERROR] ${getErrorMessage(error)}` }],
@@ -1602,6 +1703,7 @@ export async function createDockerBackend(
           }
         };
       } catch (error) {
+        if (live) throw createContainerNotFoundError(error);
         onChunk({
           containerId: id,
           lines: [{ time: new Date().toISOString(), msg: `[ERROR] ${getErrorMessage(error)}` }],
@@ -1612,7 +1714,7 @@ export async function createDockerBackend(
     async listImages() {
       return listImages();
     },
-    async pullImage(payload) {
+    async pullImage(payload, onProgress) {
       if (!payload.image.trim()) {
         throw new BackendError(400, "invalid_request", "Image name is required");
       }
@@ -1620,7 +1722,7 @@ export async function createDockerBackend(
       const reference = payload.image.trim();
 
       try {
-        await pullImageReference(reference);
+        await pullImageReference(reference, onProgress);
 
         // Resolve the image the engine just stored by the very reference we
         // pulled, rather than scanning `listImages()` for a repository/tag
@@ -1640,9 +1742,22 @@ export async function createDockerBackend(
         throw createBackendError(error);
       }
     },
-    async removeImage(id) {
+    async removeImage(id, tag, expectedTags) {
       try {
         const image = docker.getImage(id);
+        if (tag || expectedTags) {
+          const info = await image.inspect();
+          const tags = info.RepoTags ?? [];
+          if (expectedTags && (tags.length !== expectedTags.length || tags.some((v) => !expectedTags.includes(v)))) {
+            throw new BackendError(409, "tags_changed", "Image references changed. Refresh the image list.");
+          }
+          if (tag) {
+            if (!tags.includes(tag) || tags.length < 2)
+              throw new BackendError(409, "tags_changed", "A remaining tag is required.");
+            await docker.getImage(tag).remove({ force: false });
+            return;
+          }
+        }
         await image.remove({ force: true });
       } catch (error) {
         throw createBackendError(error);
@@ -1651,13 +1766,28 @@ export async function createDockerBackend(
     async listVolumes() {
       try {
         const response = await docker.listVolumes();
+        // /volumes often omits UsageData. Include stopped containers when resolving references.
+        const needsUsage = response.Volumes?.some((v) => v.UsageData?.RefCount == null || v.UsageData.RefCount < 0);
+        const attached = needsUsage
+          ? await docker
+              .listContainers({ all: true })
+              .then((rows) => new Set(rows.flatMap((row) => row.Mounts?.map((m) => m.Name) ?? [])))
+              .catch((error: unknown) => {
+                console.error("Unable to list containers for volume usage; reporting usage as unknown:", error);
+                return null;
+              })
+          : null;
         return (response.Volumes ?? []).map((volume) => ({
           name: volume.Name,
           driver: volume.Driver,
           mountpoint: volume.Mountpoint,
           created: formatCreatedDate(readVolumeCreatedAt(volume)),
           size: formatBytes(volume.UsageData?.Size) ?? "Unknown",
-          inUse: (volume.UsageData?.RefCount ?? 0) > 0,
+          inUse: attached
+            ? attached.has(volume.Name)
+            : volume.UsageData?.RefCount == null || volume.UsageData.RefCount < 0
+              ? null
+              : volume.UsageData.RefCount > 0,
         }));
       } catch (error) {
         throw createBackendError(error);
@@ -1736,8 +1866,8 @@ export async function createDockerBackend(
           AttachStdout: true,
           AttachStderr: true,
           Tty: true,
-          Cmd: ['sh', '-c', 'if command -v bash >/dev/null; then exec bash; else exec sh; fi'],
-          Env: ['TERM=xterm'],
+          Cmd: ["sh", "-c", "if command -v bash >/dev/null; then exec bash; else exec sh; fi"],
+          Env: ["TERM=xterm"],
         });
         const stream = await exec.start({ stdin: true, hijack: true });
         if (cols && rows) {

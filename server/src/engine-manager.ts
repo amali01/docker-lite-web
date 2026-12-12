@@ -1,3 +1,5 @@
+import { ContainerMonitors } from "./monitoring";
+import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { EngineTargetStore } from "./engine-targets/store";
 import type { EngineTargetProfile, EngineTargetProfileInput } from "./engine-targets/types";
@@ -45,7 +47,9 @@ async function isSocketAvailable(socketPath: string) {
 }
 
 function uniqueTargets(targets: EngineTargetConfig[]) {
-  return targets.filter((target, index, all) => all.findIndex((item) => item.socketPath === target.socketPath) === index);
+  return targets.filter(
+    (target, index, all) => all.findIndex((item) => item.socketPath === target.socketPath) === index,
+  );
 }
 
 export function getDefaultEngineTargets(): EngineTargetConfig[] {
@@ -62,8 +66,10 @@ export function getDefaultEngineTargets(): EngineTargetConfig[] {
 export class EngineManager {
   private builtInTargets: EngineTargetConfig[];
   private readonly targetStore: EngineTargetStore;
+  private revision = randomUUID();
   private currentTargetId: string;
   private backendPromise: Promise<DockerBackend>;
+  private monitors?: ContainerMonitors;
 
   constructor(targets = getDefaultEngineTargets(), initialTargetId?: string, targetStore?: EngineTargetStore) {
     this.builtInTargets = targets;
@@ -87,7 +93,7 @@ export class EngineManager {
       });
     this.currentTargetId = initialTargetId ?? this.resolveInitialTargetId();
     this.backendPromise = this.initializeBackend(initialTargetId);
-    this.observeBackendPromiseRejection(this.backendPromise);
+    this.observeBackend(this.backendPromise);
   }
 
   /**
@@ -105,10 +111,17 @@ export class EngineManager {
    * deleteTarget call replaces backendPromise, instead of every subsequent
    * request silently retrying (and re-failing) against the same bad config.
    */
-  private observeBackendPromiseRejection(promise: Promise<DockerBackend>) {
-    promise.catch(() => {
-      // Intentionally empty - see comment above.
-    });
+  private observeBackend(promise: Promise<DockerBackend>) {
+    this.monitors?.close();
+    promise
+      .then((backend) => {
+        if (this.backendPromise !== promise) return;
+        this.monitors = new ContainerMonitors(backend, this.targetStore.filePath, this.currentTargetId);
+        backend.monitoring = this.monitors;
+      })
+      .catch(() => {
+        // Intentionally empty - see comment above.
+      });
   }
 
   private resolveInitialTargetId() {
@@ -176,7 +189,11 @@ export class EngineManager {
   }
 
   /** The currently-selected DockerBackend. Resolves to a new backend after selectTarget/update/delete. */
-  async getActiveBackend(): Promise<DockerBackend> {
+  async getActiveBackend(revision?: string): Promise<DockerBackend> {
+    // Check and capture the same promise, including when a saved target was edited in place.
+    if (revision !== undefined && revision !== this.revision) {
+      throw new BackendError(409, "engine_changed", "The active engine changed. Refresh and review the new target.");
+    }
     return this.backendPromise;
   }
 
@@ -187,8 +204,9 @@ export class EngineManager {
   async selectTarget(targetId: string) {
     await this.targetStore.selectTarget(targetId);
     this.currentTargetId = targetId;
+    this.revision = randomUUID();
     this.backendPromise = this.createBackendForTargetId(targetId);
-    this.observeBackendPromiseRejection(this.backendPromise);
+    this.observeBackend(this.backendPromise);
 
     return this.getEngineInfo();
   }
@@ -210,8 +228,9 @@ export class EngineManager {
     await this.targetStore.saveTarget(this.toProfileInput(payload, targetId, existingTarget));
 
     if (targetId === this.currentTargetId) {
+      this.revision = randomUUID();
       this.backendPromise = this.createBackendForTargetId(targetId);
-      this.observeBackendPromiseRejection(this.backendPromise);
+      this.observeBackend(this.backendPromise);
     }
 
     return this.getPublicTarget(targetId);
@@ -221,8 +240,9 @@ export class EngineManager {
     await this.targetStore.deleteTarget(targetId);
     const activeTarget = await this.targetStore.getActiveTargetProfile();
     this.currentTargetId = activeTarget?.id ?? this.resolveInitialTargetId();
+    this.revision = randomUUID();
     this.backendPromise = this.createBackendForTargetId(this.currentTargetId);
-    this.observeBackendPromiseRejection(this.backendPromise);
+    this.observeBackend(this.backendPromise);
   }
 
   async testTarget(payload: TestEngineTargetPayload) {
@@ -341,7 +361,11 @@ export class EngineManager {
       const authMode = payload.authMode ?? base?.ssh.authMode;
 
       if (!host || !port || !username || !authMode) {
-        throw new BackendError(400, "validation_error", "SSH engine targets require host, port, username, and auth mode");
+        throw new BackendError(
+          400,
+          "validation_error",
+          "SSH engine targets require host, port, username, and auth mode",
+        );
       }
 
       return {
@@ -440,10 +464,18 @@ export class EngineManager {
 
   async getEngineInfo() {
     const backend = await this.getActiveBackend();
-    const info = await backend.getEngineInfo();
+    const revision = this.revision;
+    const targetId = this.currentTargetId;
+    const [info, target] = await Promise.all([backend.getEngineInfo(), this.targetStore.getTargetProfile(targetId)]);
+    if (revision !== this.revision || backend !== (await this.backendPromise)) {
+      throw new BackendError(409, "engine_changed", "The active engine changed. Refresh the view.");
+    }
     return {
       ...info,
-      selectedEngineId: this.currentTargetId,
+      engineRevision: revision,
+      engineLabel: target?.label ?? targetId,
+      mock: process.env.DOCKLITE_ADAPTER === "mock",
+      selectedEngineId: targetId,
     };
   }
 }

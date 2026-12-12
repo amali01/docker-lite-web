@@ -1,3 +1,5 @@
+import type { ContainerMonitoring, RestartPolicy } from "../../src/lib/api/types";
+import type { ContainerMonitors } from "./monitoring";
 import type {
   CreateEngineTargetPayload,
   ContainerLogsChunk,
@@ -30,10 +32,7 @@ import type {
   EngineTargetSource,
   EngineTargetStoreState,
 } from "./engine-targets/types";
-import type {
-  AuthConfig,
-  AuthPathSecurityWarning,
-} from "./auth/types";
+import type { AuthConfig, AuthPathSecurityWarning } from "./auth/types";
 
 export type {
   ContainerLogsChunk,
@@ -77,6 +76,9 @@ export interface ExecSession {
 }
 
 export interface DockerBackend {
+  monitoring?: ContainerMonitors;
+  readPolicy(id: string): Promise<Pick<ContainerMonitoring, "id" | "policy" | "autoRemove"> & { running: boolean }>;
+  updatePolicy(id: string, policy: RestartPolicy): Promise<void>;
   getEngineInfo(): Promise<EngineInfo>;
   listContainers(): Promise<ContainerSummary[]>;
   getContainerDetails(id: string): Promise<ContainerDetails>;
@@ -88,13 +90,17 @@ export interface DockerBackend {
   restartContainer(id: string): Promise<ContainerSummary>;
   rebuildContainer(id: string): Promise<ContainerSummary>;
   removeContainer(id: string): Promise<void>;
-  startComposeProject(project: string): Promise<void>;
-  stopComposeProject(project: string): Promise<void>;
-  removeComposeProject(project: string): Promise<void>;
-  subscribeToContainerLogs(id: string, onChunk: (chunk: ContainerLogsChunk) => void): Promise<() => void>;
+  startComposeProject(project: string, expectedIds?: string[]): Promise<void>;
+  stopComposeProject(project: string, expectedIds?: string[]): Promise<void>;
+  removeComposeProject(project: string, expectedIds?: string[]): Promise<void>;
+  subscribeToContainerLogs(
+    id: string,
+    onChunk: (chunk: ContainerLogsChunk) => void,
+    live?: { onEnd: () => void },
+  ): Promise<() => void>;
   listImages(): Promise<ImageSummary[]>;
-  pullImage(payload: PullImagePayload): Promise<ImageSummary>;
-  removeImage(id: string): Promise<void>;
+  pullImage(payload: PullImagePayload, onProgress?: (message: string) => void): Promise<ImageSummary>;
+  removeImage(id: string, tag?: string, expectedTags?: string[]): Promise<void>;
   listVolumes(): Promise<VolumeSummary[]>;
   createVolume(payload: CreateVolumePayload): Promise<VolumeSummary>;
   removeVolume(name: string): Promise<void>;
@@ -105,7 +111,7 @@ export interface DockerBackend {
 }
 
 /** Resolves the currently-active DockerBackend. Resource routes call this per request. */
-export type BackendResolver = () => Promise<DockerBackend>;
+export type BackendResolver = (revision?: string) => Promise<DockerBackend>;
 
 /** The engine-management surface the /api/engine routes need. */
 export type EngineControlSurface = EngineSwitcher & EngineTargetManager & Pick<DockerBackend, "getEngineInfo">;

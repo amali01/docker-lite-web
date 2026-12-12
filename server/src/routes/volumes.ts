@@ -9,9 +9,9 @@ const createVolumeSchema = z.object({
 export function createVolumesRouter(resolveBackend: BackendResolver) {
   const router = Router();
 
-  router.get("/", async (_request, response, next) => {
+  router.get("/", async (request, response, next) => {
     try {
-      const backend = await resolveBackend();
+      const backend = await resolveBackend(request.get("X-DockLite-Engine"));
       response.json(await backend.listVolumes());
     } catch (error) {
       next(error);
@@ -20,7 +20,7 @@ export function createVolumesRouter(resolveBackend: BackendResolver) {
 
   router.post("/", async (request, response, next) => {
     try {
-      const backend = await resolveBackend();
+      const backend = await resolveBackend(request.get("X-DockLite-Engine"));
       response.status(201).json(await backend.createVolume(createVolumeSchema.parse(request.body)));
     } catch (error) {
       next(error);
@@ -29,7 +29,7 @@ export function createVolumesRouter(resolveBackend: BackendResolver) {
 
   router.delete("/:name", async (request, response, next) => {
     try {
-      const backend = await resolveBackend();
+      const backend = await resolveBackend(request.get("X-DockLite-Engine"));
       await backend.removeVolume(decodeURIComponent(request.params.name));
       response.status(204).send();
     } catch (error) {

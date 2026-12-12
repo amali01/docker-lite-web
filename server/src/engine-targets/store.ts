@@ -124,7 +124,7 @@ function normalizeSavedTarget(
 }
 
 export class EngineTargetStore {
-  private readonly filePath: string;
+  readonly filePath: string;
   private readonly builtInTargets: EngineTargetProfile[];
   private readonly seededSavedTargets: EngineTargetProfile[];
   private readonly now: () => string;

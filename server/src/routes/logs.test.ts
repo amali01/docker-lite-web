@@ -17,6 +17,8 @@ function createStubBackend(overrides: Partial<DockerBackend>): DockerBackend {
   return {
     getEngineInfo: notImplemented,
     listContainers: notImplemented,
+    readPolicy: notImplemented,
+    updatePolicy: notImplemented,
     getContainerDetails: notImplemented,
     getContainerInspect: notImplemented,
     getContainerStats: notImplemented,

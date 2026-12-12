@@ -3,7 +3,6 @@ import { PassThrough } from "node:stream";
 import {
   createDockerBackend,
   createDockerBackendFromEnv,
-  isContainerInProject,
   isContainerLabeledForProject,
   parseImageReference,
 } from "./client";
@@ -123,6 +122,10 @@ vi.mock("dockerode", () => {
 
     async inspect() {
       return structuredClone(this.record());
+    }
+
+    async update(options: Record<string, unknown>) {
+      Object.assign(this.record().HostConfig, options);
     }
 
     async stop() {
@@ -460,9 +463,16 @@ describe("compose project matching (H3, M24)", () => {
     expect(isContainerLabeledForProject(unlabeledStandaloneContainer, "redis")).toBe(false);
   });
 
-  it("label-or-heuristic match (used by start/stop and display grouping) still includes it", () => {
-    expect(isContainerInProject(labeledProjectMember, "redis")).toBe(true);
-    expect(isContainerInProject(unlabeledStandaloneContainer, "redis")).toBe(true);
+  it("rejects changed project membership before any action", async () => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const backend = await createDockerBackendFromEnv();
+    const snapshot = structuredClone(await backend.listContainers());
+    const ids = snapshot.filter((c) => c.composeProject === "app-stack").map((c) => c.id);
+    expect(ids.length).toBeGreaterThan(1);
+    for (const action of ["startComposeProject", "stopComposeProject", "removeComposeProject"] as const) {
+      await expect(backend[action]("app-stack", ids.slice(1))).rejects.toMatchObject({ status: 409 });
+    }
+    expect(await backend.listContainers()).toEqual(snapshot);
   });
 
   it("removeComposeProject only removes labeled members, never a name-alike standalone container", async () => {
@@ -516,15 +526,6 @@ describe("compose project matching (H3, M24)", () => {
     const after = await backend.listContainers();
     expect(after.some((container) => container.name === "nginx-proxy")).toBe(true);
     expect(after).toHaveLength(before.length);
-  });
-
-  it("both sides of the shared inference agree", () => {
-    // The server's combined predicate and the client's display heuristic
-    // must derive from the same function so grouping and (non-destructive)
-    // actions never drift apart.
-    expect(isContainerInProject(unlabeledStandaloneContainer, "redis")).toBe(
-      inferComposeProjectFromName(unlabeledStandaloneContainer.name) === "redis",
-    );
   });
 });
 
@@ -1083,5 +1084,22 @@ describe("container log line buffering", () => {
     expect(chunks.slice(0, 2).every((line) => line.endsWith("[truncated]") && line.length < 66_000)).toBe(true);
     expect(chunks[2]).toBe("after");
     await unsubscribe();
+  });
+});
+
+describe("container monitoring", () => {
+  it("reads Docker's policy and only updates the restart setting", async () => {
+    runningContainerFixture();
+    const backend = await createDockerBackend({}, "tcp://test");
+    const initial = await backend.readPolicy("original1");
+    expect(initial.policy).toEqual({ name: "unless-stopped", retries: 0 });
+    const original = structuredClone(engine.containers.get("original1")!.HostConfig);
+    await backend.updatePolicy("original1", { name: "on-failure", retries: 3 });
+    expect((await backend.readPolicy("original1")).policy).toEqual({ name: "on-failure", retries: 3 });
+    expect(engine.containers.get("original1")!.HostConfig).toEqual({
+      ...original,
+      RestartPolicy: { Name: "on-failure", MaximumRetryCount: 3 },
+    });
+    expect(engine.calls).toEqual([]);
   });
 });

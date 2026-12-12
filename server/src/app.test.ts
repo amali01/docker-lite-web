@@ -111,6 +111,7 @@ async function createAuthenticatedApi(app: ReturnType<typeof createApp>) {
   return {
     get: (path: string) => request(app).get(path).set(authHeader),
     post: (path: string) => request(app).post(path).set(authHeader),
+    put: (path: string) => request(app).put(path).set(authHeader),
     patch: (path: string) => request(app).patch(path).set(authHeader),
     delete: (path: string) => request(app).delete(path).set(authHeader),
   };
@@ -286,6 +287,41 @@ describe("DockLite backend app", () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("invalid_request");
+  });
+
+  it("binds policy changes to the current engine, container and last read policy", async () => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const { app, dir, backend } = await createTestApp();
+    tmpDirs.push(dir);
+    const api = await createAuthenticatedApi(app);
+    const { engineRevision } = await backend.getEngineInfo();
+    const { id } = (await api.get("/api/containers")).body[0];
+    const path = "/api/containers/" + id + "/monitoring";
+    const { body: before } = await api.get(path).expect(200);
+    const put = () => api.put(path).set("X-DockLite-Engine", engineRevision);
+    const change = { kind: "policy", id, expected: before.policy, policy: { name: "on-failure", retries: 3 } };
+    await api.put(path).send(change).expect(409);
+    await put()
+      .send({ ...change, id: "changed" })
+      .expect(409);
+    await put()
+      .send({ ...change, policy: { name: "always", retries: 4 } })
+      .expect(400);
+    await put().send(change).expect(200);
+    await put().send(change).expect(409);
+    expect((await api.get(path)).body.policy).toEqual(change.policy);
+    await put()
+      .send({ kind: "logs", id, expected: [], patterns: [" "] })
+      .expect(400);
+    await put()
+      .send({ kind: "logs", id, expected: [], patterns: ["panic"] })
+      .expect(200);
+    const old = await backend.getActiveBackend();
+    await backend.selectTarget((await backend.getEngineInfo()).selectedEngineId);
+    expect(old.monitoring?.status(id)).toBeUndefined();
+    await put().send(change).expect(409);
+    expect((await api.get(path)).body.patterns).toEqual(["panic"]);
+    (await backend.getActiveBackend()).monitoring?.close();
   });
 
   it("creates and lists mock resources", async () => {

@@ -20,9 +20,9 @@ function getErrorMessage(error: unknown) {
 function rejectUpgrade(socket: Duplex, statusCode: number, message: string) {
   socket.write(
     `HTTP/1.1 ${statusCode} ${statusCode === 400 ? "Bad Request" : statusCode === 401 ? "Unauthorized" : "Forbidden"}\r\n` +
-    "Connection: close\r\n" +
-    "Content-Type: text/plain\r\n\r\n" +
-    `${message}`,
+      "Connection: close\r\n" +
+      "Content-Type: text/plain\r\n\r\n" +
+      `${message}`,
   );
   socket.destroy();
 }
@@ -101,7 +101,7 @@ async function main() {
         const logSetupError = (error: Error) => console.error("Exec WebSocket error", error);
         ws.on("error", logSetupError);
         try {
-          const backend = await engine.getActiveBackend();
+          const backend = await engine.getActiveBackend(url.searchParams.get("engine") ?? undefined);
           const { stream, exec } = await backend.execContainer(containerId, cols, rows);
 
           ws.off("error", logSetupError);
@@ -132,8 +132,12 @@ async function main() {
 
   server.listen(runtimeConfig.port, runtimeConfig.host, async () => {
     const engineInfo = await engine.getEngineInfo();
-    const connection = engineInfo.connected ? "connected" : `disconnected (${engineInfo.errorMessage ?? "unknown error"})`;
-    console.log(`DockLite backend listening on http://${runtimeConfig.host}:${runtimeConfig.port} - Docker ${connection}`);
+    const connection = engineInfo.connected
+      ? "connected"
+      : `disconnected (${engineInfo.errorMessage ?? "unknown error"})`;
+    console.log(
+      `DockLite backend listening on http://${runtimeConfig.host}:${runtimeConfig.port} - Docker ${connection}`,
+    );
     // Reachable on a loopback bind only — assertBindIsServable above refuses to
     // start otherwise, so this never prints the built-in password into the logs
     // of a network-exposed instance.

@@ -13,7 +13,9 @@ export function createLogsRouter(resolveBackend: BackendResolver, auth: DockLite
       auth.assertResolvedRequest(resolved);
       request.dockliteAuth = resolved;
 
-      const backend = await resolveBackend();
+      const backend = await resolveBackend(
+        typeof request.query?.engine === "string" ? request.query.engine : undefined,
+      );
 
       response.setHeader("Content-Type", "text/event-stream");
       response.setHeader("Cache-Control", "no-cache");

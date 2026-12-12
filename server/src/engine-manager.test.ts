@@ -55,7 +55,15 @@ describe("EngineManager (testable without the DockerBackend facade)", () => {
     const targets = getDefaultEngineTargets();
     const first = new EngineManager(targets, undefined, new EngineTargetStore({ filePath }));
     await first.getActiveBackend();
-    const remote = await first.createTarget({ kind: "ssh", label: "Remote", host: "example.test", port: 22, username: "ops", authMode: "keyFile", keyPath: "/tmp/key" });
+    const remote = await first.createTarget({
+      kind: "ssh",
+      label: "Remote",
+      host: "example.test",
+      port: 22,
+      username: "ops",
+      authMode: "keyFile",
+      keyPath: "/tmp/key",
+    });
     await first.selectTarget(remote.id);
     const restarted = new EngineManager(targets, undefined, new EngineTargetStore({ filePath }));
     expect((await restarted.getEngineInfo()).selectedEngineId).toBe(remote.id);
@@ -239,4 +247,15 @@ describe("EngineManager (testable without the DockerBackend facade)", () => {
     expect(result.stdout).toContain("SURVIVED");
     expect(result.status).toBe(0);
   });
+});
+
+it("rejects a stale engine revision before resolving a resource action", async () => {
+  vi.stubEnv("DOCKLITE_ADAPTER", "mock");
+  const { manager } = await makeManager();
+  const { engineRevision, selectedEngineId } = await manager.getEngineInfo();
+  expect(engineRevision).toBeTruthy();
+  await manager.selectTarget(selectedEngineId!);
+  await expect(manager.getActiveBackend(engineRevision)).rejects.toMatchObject({ status: 409, code: "engine_changed" });
+  const current = await manager.getEngineInfo();
+  await expect(manager.getActiveBackend(current.engineRevision)).resolves.toBeDefined();
 });
