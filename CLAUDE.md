@@ -4,6 +4,20 @@ Project overview, architecture, stack, and setup live in `README.md` and
 `server/README.md`. This file is not documentation — it is the rulebook for how
 to work here: how to scope, route, validate, and behave.
 
+## Ask before you assume
+
+Never guess at intent. If a task leaves anything open — which screen, which
+endpoint, what happens on failure — stop and ask. One question up front is
+cheaper than half a day in the wrong direction.
+
+- Ask before changing a public API shape, the auth flow, or persisted runtime
+  state formats (`server/data/*`).
+- Do not invent product decisions, copy, or acceptance criteria.
+- Do not widen scope past what was asked. Note the adjacent thing you spotted;
+  don't fix it unprompted.
+- If you had to assume something you couldn't resolve, list it at the top of
+  your summary.
+
 ## Orchestration
 
 - Claude owns scope, routing, integration, and the final answer even when work
@@ -23,50 +37,15 @@ to work here: how to scope, route, validate, and behave.
 
 Route to skills instead of re-deriving process: bugs → `diagnosing-bugs`,
 implementation → `/implement` / `/tdd`, branch/PR review → `/code-review`
-(explicit fixed point), unclear flow → `/ask-matt`. Frontend/UI work always uses
-`frontend-design:frontend-design` + `impeccable` together. Skip workflows for
-trivial direct tasks.
+(explicit fixed point), releases → `/release`, unclear flow → `/ask-matt`.
+Frontend/UI work always uses `frontend-design:frontend-design` + `impeccable`
+together. Skip workflows for trivial direct tasks.
 
-## Picking the right model for delegated work
+## Delegating
 
-Rankings, higher = better. Intelligence is how hard a problem the model can take
-unsupervised; taste covers UI/UX, code quality, API design, copy.
-
-| model | cost | intelligence | taste | use for |
-|---|---:|---:|---:|---|
-| Codex GPT | 9 (near-free) | 8 | 5 | bulk/mechanical: clear-spec implementation, data analysis, migrations, bounded investigation, extra review perspective |
-| `haiku` | 8 | 3 | 3 | trivial mechanical fan-out only: file listing, grep-and-report, format checks |
-| `sonnet` | 5 | 5 | 7 | self-contained subtasks: codebase searches, scoped refactors, test writing, codex wrapper agents |
-| `opus` | 4 | 7 | 8 | reviews, planning, moderate design/copy work in subagents |
-| session model | 2 | 9 | 9 | product judgment, UX, architecture, domain modeling, final synthesis — usually the main agent itself |
-
-- Route each delegated task to the cheapest row whose intelligence/taste meets
-  the bar. Defaults, not limits: if a cheaper model's output misses the bar,
-  redo with a smarter one without asking — escalating costs less than shipping
-  mediocre work.
-- Cost is a tie-breaker only; for anything that ships, intelligence > taste >
-  cost. User-facing output (UI, copy, API design) needs taste ≥ 7.
-- Parallel agents only for independent, non-overlapping scopes; parallel writers
-  use isolated worktrees.
-- Delegated prompts are self-contained: objective, paths, constraints,
-  acceptance criteria, verification, output format.
-
-## Codex (GPT) mechanics
-
-- The direct Codex CLI is the default GPT route; the `/codex:review` and
-  `/codex:adversarial-review` plugin commands are a supervised backup only.
-  Claude invokes Codex from Bash and remains accountable for validating its
-  output — treat Codex findings as evidence, not authority.
-- Every direct non-interactive invocation must close inherited stdin with
-  `< /dev/null`, and run under a hard `timeout` with an event log; success
-  requires exit status 0 and a non-empty final report.
-- Investigation: `codex exec --ephemeral -s read-only`; implementation:
-  `codex exec -s workspace-write` in an isolated worktree; review: follow the
-  `codex-cli` skill exactly. Never improvise flags or use
-  `--dangerously-bypass-approvals-and-sandbox`.
-- Inventory and scope the target before invoking Codex; use a scoped diff
-  artifact when unrelated pending work exists (a blanket working-tree review
-  does not filter its target).
+Model routing and orchestration follow the rubric in `~/.claude/CLAUDE.md`. Parallel writers use
+isolated worktrees. Invoke Codex exactly as the `codex-cli` skill says and treat its findings as
+evidence, not authority; when unrelated pending work exists, review a scoped diff, not the tree.
 
 ## GPT review gate
 
@@ -81,21 +60,67 @@ not substitute.
 ## TypeScript
 
 - No `any` unless genuinely unavoidable; prefer `unknown`, generics, narrowed
-  unions, domain types.
-- No speculative abstractions or unrelated refactors; follow existing patterns;
-  never silently swallow errors.
+  unions, domain types. No `as` or non-null `!` to escape an error — fix the
+  type or narrow properly.
+- No speculative abstractions or unrelated refactors; follow existing patterns.
+- No empty `catch`; never silently swallow errors — handle meaningfully or let
+  it propagate.
+- External input to the server (request bodies, params) is validated with zod;
+  infer types from the schema rather than hand-writing them alongside it.
+
+## Naming & placement
+
+Pick the existing word, don't coin a new one — consistency is for the model as
+much as for us.
+
+- Components UpperCamelCase, file named after the component; hooks `useX` in
+  `src/hooks/`; server routes in `server/src/routes/`.
+- Test files sit beside their source: `Containers.tsx` → `Containers.test.tsx`,
+  `app.ts` → `app.test.ts`. E2e lives in `tests/e2e/`.
+- User-facing copy: sentence case for buttons and labels ("Start container",
+  not "Start Container").
 
 ## Validation
 
+The task is not done until it is green.
+
 - pnpm only — never npm or yarn.
-- Don't start dev servers or full builds unless asked or verification requires it.
-- Never claim a check passed without running it and reading the output. Checks:
-  `pnpm lint` · `pnpm exec tsc -p tsconfig.app.json --noEmit` ·
-  `pnpm server:typecheck` · `pnpm test` · `pnpm server:test` · `pnpm build` ·
-  `pnpm test:e2e`.
+- Run the relevant checks after every meaningful edit, not once at the end.
+  `pnpm check` runs lint, both typechecks and both unit suites (the same gate
+  as CI); `pnpm build` and `pnpm test:e2e` are separate.
+- Never claim a check passed without running it and reading the output. Never
+  report success on a red run. Never disable, skip, or `.only` a test to get to
+  green; if a test is wrong, say so and explain why before changing it.
+- Don't start dev servers or full builds unless asked or verification requires
+  it.
 - `pnpm dev:mock` is the standard testing ground — an in-memory adapter
   (`DOCKLITE_ADAPTER=mock`), no Docker daemon needed; `pnpm dev:full` runs the
   real adapter over `/var/run/docker.sock`.
+
+## UI verification
+
+A green test suite tells you nothing about whether the screen looks right.
+
+- Every completed UI/UX change is verified by driving the real app in a browser
+  against `pnpm dev:mock` with the `playwright-cli` skill (PinchTab as fallback;
+  its shared tab can sit hidden and return stale screenshots). Screenshot every
+  screen you touched and look at each screenshot before saying it's done.
+- Check dark mode, long names (containers/images with long tags), empty states,
+  and loading states. Look for clipped text and overlapping views.
+
+## Dependencies
+
+Code is cheap; maintenance isn't. Prefer the platform, then an already-installed
+dependency (Radix/shadcn, TanStack Query are here), then a new package.
+
+- Ask before adding a dependency. Never add one as a side effect of another
+  task.
+- Before proposing one, check and state: healthy downloads, a release in the
+  last six months, more than one maintainer. Nothing single-maintainer or
+  freshly published for anything touching auth, crypto, networking, or the
+  Docker socket.
+- Before working against any package's API, read its current docs —
+  training-data knowledge goes stale.
 
 ## Secrets & runtime state
 
@@ -108,8 +133,6 @@ not substitute.
 
 - Preserve unrelated staged/unstaged/untracked work — never stash, reset, or
   include it without permission.
-- **Never add Claude/Anthropic as a co-author or attribution** anywhere, in any
-  form.
 - No commit, push, PR, or issue-state change unless the user asks or the active
   workflow requires it.
 
@@ -118,3 +141,66 @@ not substitute.
 State what changed, what was delegated to whom, which checks ran with outcomes,
 and the GPT review result. Call out anything unverified or blocked — never
 report complete while a required gate hasn't passed.
+
+## Keeping this file current
+
+The failure log below is a failure log, not a wishlist — every line exists
+because it went wrong at least once. When you make a mistake, get corrected, or
+discover something about this codebase that wasn't written down:
+
+1. Add one line to the failure log, in the imperative, describing the correct
+   behaviour. Keep it specific to this repo — general advice belongs nowhere.
+2. If the fix is a workflow rather than a rule, put it in `.claude/skills/` and
+   link it from here.
+3. Include the change in the same commit and mention it in your summary.
+
+Keep this file under 300 lines; move outgrown sections to a nested CLAUDE.md or
+a skill.
+
+## Failure log
+
+- Bump `package.json` for every release — the in-app About version sources from
+  it at build time (Vite define); don't edit a version string in the UI.
+- Vitest needs `__APP_VERSION__` defined in `vitest.config.ts` — a Vite define
+  used in `src/` must be mirrored there or tests fail to resolve it.
+- Never run bare `tsc` — always `tsc -p <project> --noEmit`. The project configs
+  set `noEmit`, but a bare invocation emits `.js` beside every `.ts`, and under
+  `moduleResolution: bundler` those stale files shadow the sources, so vitest
+  silently runs old code and "fixes" appear not to work.
+- Compose publishes on `127.0.0.1` by default, but `DOCKLITE_HOST` inside the
+  container must stay `0.0.0.0` — Docker publishes to the container's interface
+  address, not its loopback, so binding the container to loopback makes the
+  published port unreachable. The host-side `ports` entry is the containment.
+- RTL's `waitFor` deadlocks against vitest fake timers, and TanStack Query
+  notifies observers from a `setTimeout(0)` — advance past it with
+  `advanceTimersByTimeAsync(1)` or polled-query assertions lag one fetch behind.
+- The e2e suite signs in through the real login form, so its auth config must be
+  seeded with `loginRequired: true` (`tests/e2e/seed-auth-config.ts`). Letting
+  the server seed its own writes `loginRequired: false`, which on the loopback
+  bind disables auth, and `/login` then redirects to `/` before the form renders
+  — every spec fails on a missing "Admin user" field.
+- `tests/e2e/` and `playwright.config.ts` are not in any tsconfig project, so
+  nothing typechecks them; oxlint is their only static check.
+- The mock adapter has no `exec`: the Terminal tab against `pnpm dev:mock` only
+  ever renders `[ERROR] Failed to start terminal: Exec not supported in mock
+  adapter`. Anything that has to show a working shell (screenshots, demos, a
+  manual check of `ContainerExec`) needs `pnpm dev:full` and a real running
+  container.
+- Never gate the server entry point's `main()` on `import.meta.url`:
+  `scripts/install-local.sh` and `scripts/pack-portable.sh` esbuild
+  `server/src/index.ts` to CJS, where `import.meta` is empty, and the bundled
+  server crashes at startup. Move anything a test must import into its own
+  module (see `server/src/exec-bridge.ts`).
+- Render-phase state adjustments (`if (input !== prev) setState(...)`) must
+  compare by content: callers pass a fresh array every render (e.g.
+  `useTableSelection(ids)`), so a reference check re-sets state on every render
+  and loops.
+- jest-dom 7 needs `import "@testing-library/jest-dom/vitest"` in
+  `src/test/setup.ts`; the bare import no longer types the matchers.
+- Hook and page tests must stub `fetch`: with `pnpm dev:mock` running, an
+  unstubbed request reaches 127.0.0.1:9001, gets a real answer and changes the
+  query keys or data under test.
+- The session token is bound to the backend that issued it
+  (`resolveBackend` in `src/lib/api/client.ts`); compare backends only through
+  it, never as raw base-URL strings — "", "/" and "/prefix" resolve against the
+  page origin.
