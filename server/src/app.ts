@@ -83,6 +83,17 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
     // Vite fingerprints everything under assets/, so those can be cached forever;
     // everything else (index.html, favicon) must be revalidated on each load.
     const assetsPrefix = resolve(staticDir, "assets") + sep;
+    app.get(/^\/assets\/[\w.-]+\.(?:js|css)$/, (req, res, next) => {
+      const file = resolve(staticDir, "." + req.path);
+      res.vary("Accept-Encoding");
+      if (!req.get("Accept-Encoding") || !file.startsWith(assetsPrefix)) return next();
+      const encoding = req.acceptsEncodings("br", "gzip", "identity");
+      if (encoding !== "br" && encoding !== "gzip") return next();
+      const compressed = file + (encoding === "br" ? ".br" : ".gz");
+      if (!existsSync(compressed)) return next();
+      res.type(file.endsWith(".css") ? "css" : "js").set("Content-Encoding", encoding);
+      res.sendFile(compressed, { maxAge: "1y", immutable: true });
+    });
     app.use(
       express.static(staticDir, {
         setHeaders(response, filePath) {
