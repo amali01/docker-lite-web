@@ -208,3 +208,7 @@ a skill.
   absolute path: the installed app lives under `~/.local`, and `send` refuses an
   absolute path that passes through a dot directory, so every script and style
   returns 500 and the page is blank. Tests in a plain temp dir do not catch it.
+- `src/workspace.css` sizes dialogs by role (`[role="dialog"]`, `[role="alertdialog"]`:
+  32rem wide, 90dvh tall). A full-screen element with one of those roles is boxed
+  into the corner unless the rule's selector excludes it — it happened to the
+  shutdown screen.

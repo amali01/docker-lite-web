@@ -614,12 +614,12 @@ main h1 {
   scroll-margin-top: 5rem;
 }
 [role="dialog"]:not([data-side]),
-[role="alertdialog"] {
+[role="alertdialog"].left-\[50\%\] {
   max-height: 90dvh;
   overflow-y: auto;
 }
 [role="dialog"].fixed.left-\[50\%\],
-[role="alertdialog"] {
+[role="alertdialog"].left-\[50\%\] {
   width: min(32rem, calc(100vw - 1.5rem));
 }
 [role="dialog"] .absolute.right-4 {
