@@ -15,6 +15,7 @@ dist-ssr
 test-results
 server/data/auth-config.json
 server/data/tls/
+server/data/credentials/
 server/data/*.tmp
 
 # Editor directories and files
