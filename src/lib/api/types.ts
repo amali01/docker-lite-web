@@ -229,6 +229,9 @@ export interface NetworkSummary {
   containers: number | null;
 }
 
+/** The lists the UI shows, named as in their API paths and query keys. */
+export type ResourceKind = "containers" | "images" | "volumes" | "networks";
+
 export interface KeyValueInput {
   key: string;
   value: string;

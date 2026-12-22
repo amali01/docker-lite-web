@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import { DockLiteAuth } from "./auth/middleware";
 import { createContainersRouter } from "./routes/containers";
 import { createEngineRouter } from "./routes/engine";
+import { createEventsRouter } from "./routes/events";
 import { createImagesRouter } from "./routes/images";
 import { createLogsRouter } from "./routes/logs";
 import { createNetworksRouter } from "./routes/networks";
@@ -63,6 +64,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
   app.use("/api/engine", auth.requireAuth(), createEngineRouter(engine));
   // Before the containers mount: its requireAuth would spend the single-use stream ticket first.
   app.use("/api", createLogsRouter(resolveBackend, auth));
+  app.use("/api", createEventsRouter(resolveBackend, auth));
   app.use("/api/containers", auth.requireAuth(), createContainersRouter(resolveBackend));
   app.use("/api/images", auth.requireAuth(), createImagesRouter(resolveBackend));
   app.use("/api/volumes", auth.requireAuth(), createVolumesRouter(resolveBackend));

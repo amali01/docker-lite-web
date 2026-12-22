@@ -42,6 +42,7 @@ function createStubBackend(overrides: Partial<DockerBackend>): DockerBackend {
     createNetwork: notImplemented,
     removeNetwork: notImplemented,
     execContainer: notImplemented,
+    subscribeToChanges: notImplemented,
     ...overrides,
   };
 }

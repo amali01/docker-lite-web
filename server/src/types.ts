@@ -13,6 +13,7 @@ import type {
   CreateNetworkPayload,
   CreateVolumePayload,
   EngineInfo,
+  ResourceKind,
   TestEngineTargetPayload,
   ImageSummary,
   NetworkSummary,
@@ -108,6 +109,12 @@ export interface DockerBackend {
   createNetwork(payload: CreateNetworkPayload): Promise<NetworkSummary>;
   removeNetwork(id: string): Promise<void>;
   execContainer(id: string, cols: number, rows: number): Promise<ExecSession>;
+  /** Reports which lists changed on the engine, until `signal` aborts; `onEnd` when the engine stops telling. */
+  subscribeToChanges(
+    onChange: (kinds: ResourceKind[]) => void,
+    onEnd: () => void,
+    signal: AbortSignal,
+  ): Promise<() => void>;
 }
 
 /** Resolves the currently-active DockerBackend. Resource routes call this per request. */

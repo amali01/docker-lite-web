@@ -30,6 +30,7 @@ import {
   createTcpTlsDockerConnectionConfig,
   type DockerConnectionOptions,
 } from "../engine-targets/connection-test";
+import { subscribeToChanges } from "./changes";
 import { formatBytes, formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
 
 const DEFAULT_SOCKET_PATH = process.env.DOCKLITE_DOCKER_SOCKET ?? "/var/run/docker.sock";
@@ -754,6 +755,10 @@ export function createMockBackend(
       }
 
       state.networks = state.networks.filter((item) => item.id !== id);
+    },
+    // shortcut: the mock engine has no outside changes to report; its own lists refresh after each action anyway.
+    async subscribeToChanges() {
+      return () => {};
     },
   };
 }
@@ -2031,6 +2036,7 @@ export async function createDockerBackend(
         throw createBackendError(error);
       }
     },
+    subscribeToChanges: (onChange, onEnd, signal) => subscribeToChanges(docker, onChange, onEnd, signal),
   };
 }
 

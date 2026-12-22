@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { ReadError } from "./Inventory";
 import { TargetContext, TargetLabel } from "@/hooks/use-target";
 import { useEngineInfo } from "@/hooks/use-engine";
+import { useLiveUpdates } from "@/hooks/use-live-updates";
 import { bindTarget, getApiBaseUrl } from "@/lib/api/client";
 import { Menu } from "lucide-react";
 import { AppSidebar } from "./AppSidebar";
@@ -25,6 +26,7 @@ export function AppLayout() {
   useLayoutEffect(() => {
     bindTarget(revision);
   }, [scope, revision]);
+  useLiveUpdates(scope, engine.data?.connected === true);
   useEffect(() => {
     const refresh = () => void refetch();
     const reload = (e: StorageEvent) => {
