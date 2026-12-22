@@ -34,7 +34,7 @@ export function useContainers() {
     queryFn: ({ signal }) => listContainers(signal),
     staleTime: 2000,
     refetchOnMount: "always",
-    // Poll faster while a running container still has no CPU figure, but not forever:
+    // Poll faster while a running container still has no CPU figure (the server needs about a second for one), but not forever:
     // one whose stats keep failing would otherwise hold every tab at the fast rate.
     refetchInterval: (q) => {
       if (!q.state.data?.some((c) => c.status === "running" && c.cpuPercent === null)) {
@@ -42,7 +42,7 @@ export function useContainers() {
         return 10000;
       }
       cpuWaitSince.current ??= Date.now();
-      return Date.now() - cpuWaitSince.current < 20000 ? 3500 : 10000;
+      return Date.now() - cpuWaitSince.current < 20000 ? 1200 : 10000;
     },
   });
 }
