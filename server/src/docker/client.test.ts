@@ -4,6 +4,7 @@ import {
   createDockerBackend,
   createDockerBackendFromEnv,
   isContainerLabeledForProject,
+  planComposeStop,
   parseImageReference,
 } from "./client";
 import { inferComposeProjectFromName } from "../../../src/lib/compose-project";
@@ -84,6 +85,7 @@ const engine = vi.hoisted(() => {
     statsGate: null as Promise<void> | null,
     /** Replaces the default full (two-sample) stats reply, to act as a daemon that honours one-shot. */
     statsReply: null as ((id: string, options: { stream?: boolean; "one-shot"?: boolean }) => object | Promise<object>) | null,
+    stopHook: null as ((id: string) => Promise<void>) | null,
     failures: { pull: false, create: false, start: false },
     execFailure: null as Error | null,
     nextId: 0,
@@ -101,6 +103,7 @@ const engine = vi.hoisted(() => {
       this.statsFailure = false;
       this.statsGate = null;
       this.statsReply = null;
+      this.stopHook = null;
       this.failures = { pull: false, create: false, start: false };
       this.nextId = 0;
     },
@@ -133,6 +136,7 @@ vi.mock("dockerode", () => {
 
     async stop() {
       engine.calls.push(`stop:${this.record().Name}`);
+      await engine.stopHook?.(this.id);
       this.record().State = { Status: "exited", Running: false, StartedAt: "" };
     }
 
@@ -448,6 +452,103 @@ describe("execContainer error mapping", () => {
 
     expect(error).toBeInstanceOf(BackendError);
     expect(error).toMatchObject({ status: 500, code: "internal_error", message: "exec refused by daemon" });
+  });
+});
+
+describe("stopping a compose stack", () => {
+  const member = (service: string, dependsOn?: string, id = service) => ({
+    Id: id,
+    Labels: {
+      "com.docker.compose.project": "shop",
+      "com.docker.compose.service": service,
+      ...(dependsOn === undefined ? {} : { "com.docker.compose.depends_on": dependsOn }),
+    },
+  });
+  const plan = (...members: Array<ReturnType<typeof member>>) =>
+    planComposeStop(members).map((wave) => wave.map((container) => container.Id));
+
+  it("stops dependents before what they depend on, and independent services together", () => {
+    expect(
+      plan(
+        member("db", ""),
+        member("cache", ""),
+        member("web", "api:service_started:false"),
+        member("api", "db:service_healthy:false,cache:service_started:true"),
+      ),
+    ).toEqual([["web"], ["api"], ["db", "cache"]]);
+  });
+
+  it("waits for every replica of a dependent, and reads the older two-field label", () => {
+    expect(plan(member("db", ""), member("web", "db:service_started", "web1"), member("web", "db:service_started", "web2"))).toEqual([
+      ["web1", "web2"],
+      ["db"],
+    ]);
+  });
+
+  it("stays one at a time, in the given order, without labels or with a cycle", () => {
+    expect(plan(member("db"), member("web", "db:service_started:false"))).toEqual([["db"], ["web"]]);
+    const unnamed = { Id: "unnamed", Labels: { "com.docker.compose.depends_on": "x:service_started" } };
+    expect(planComposeStop([unnamed, member("web", "x:service_started")])).toHaveLength(2);
+    expect(plan(member("a", "b"), member("solo", ""), member("b", "a"))).toEqual([["a"], ["solo"], ["b"]]);
+  });
+
+  function runningStack(...members: Array<ReturnType<typeof member>>) {
+    engine.listed = members.map(({ Id, Labels }) => ({
+      Id,
+      Labels,
+      Names: [`/${Id}`],
+      Image: "nginx",
+      State: "running",
+      Status: "Up",
+      Ports: [],
+      Created: 1_700_000_000,
+    }));
+    runningContainerFixture();
+    const fixture = engine.containers.get("original1");
+    if (!fixture) throw new Error("missing fixture");
+    for (const { Id } of members) engine.containers.set(Id, { ...structuredClone(fixture), Id, Name: `/${Id}` });
+  }
+
+  it("lets a wave finish, then skips later waves when one container failed to stop", async () => {
+    runningStack(member("db", ""), member("web", "db:service_started:false"), member("job", "db:service_started:false"));
+    const finished: string[] = [];
+    engine.stopHook = async (id) => {
+      if (id === "web") throw new Error("web will not stop");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      finished.push(id);
+    };
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    await expect(backend.stopComposeProject("shop")).rejects.toThrow("web will not stop");
+    expect(engine.calls).toEqual(["stop:/web", "stop:/job"]);
+    expect(finished).toEqual(["job"]);
+  });
+
+  it("stops at most eight containers at once", async () => {
+    runningStack(...Array.from({ length: 20 }, (_, n) => member(`s${n}`, "")));
+    let active = 0;
+    let peak = 0;
+    engine.stopHook = async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active--;
+    };
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    await backend.stopComposeProject("shop");
+    expect(engine.calls).toHaveLength(20);
+    expect(peak).toBe(8);
+  });
+
+  it("goes on to the next wave when a container had already stopped", async () => {
+    runningStack(member("db", ""), member("web", "db:service_started:false"));
+    engine.stopHook = async (id) => {
+      if (id === "web") throw Object.assign(new Error("not modified"), { statusCode: 304 });
+    };
+    const backend = await createDockerBackend({}, "tcp://test");
+
+    await backend.stopComposeProject("shop");
+    expect(engine.calls).toEqual(["stop:/web", "stop:/db"]);
   });
 });
 

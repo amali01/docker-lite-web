@@ -753,6 +753,16 @@ const CPU_SAMPLE_GAP_MS = 1_000;
 /** A hung container must not block later sweeps. */
 const STATS_CALL_TIMEOUT_MS = 10_000;
 
+/** Runs `task` over every item, at most eight at once so the daemon is never flooded. */
+async function forEachBounded<T>(items: T[], task: (item: T) => Promise<void>) {
+  const queue = items.values();
+  await Promise.all(
+    Array.from({ length: Math.min(8, items.length) }, async () => {
+      for (const item of queue) await task(item);
+    }),
+  );
+}
+
 function toStatsRow(stats: DockerStatsSnapshot, previous?: Partial<DockerStatsSnapshot["precpu_stats"]>): ContainerStatsRow {
   let cpuPercent: number | null = null;
   const cpuDelta = stats.cpu_stats.cpu_usage.total_usage - (previous?.cpu_usage?.total_usage ?? NaN);
@@ -1017,6 +1027,34 @@ export function buildRecreateOptions(
     HostConfig: details.HostConfig,
     NetworkingConfig: firstEndpoint ? { EndpointsConfig: { [firstEndpoint[0]]: firstEndpoint[1] } } : undefined,
   };
+}
+
+/**
+ * Groups a stack's containers into waves that may stop together: a service stops only after everything that
+ * depends on it has. Without usable dependency labels (Compose v1, a cycle) it stays one at a time, in the given order.
+ */
+export function planComposeStop<T extends { Labels?: Record<string, string> }>(containers: T[]): T[][] {
+  const oneAtATime = containers.map((container) => [container]);
+  const isLabelled = ({ Labels }: T) =>
+    Labels?.["com.docker.compose.depends_on"] !== undefined && Labels["com.docker.compose.service"];
+  if (!containers.every(isLabelled)) return oneAtATime;
+
+  const waves: T[][] = [];
+  let remaining = containers;
+  while (remaining.length > 0) {
+    // Entries look like "db:service_healthy:false"; older Compose versions leave out the last field.
+    const needed = new Set(
+      remaining.flatMap((container) =>
+        (container.Labels?.["com.docker.compose.depends_on"] ?? "").split(",").map((entry) => entry.split(":")[0].trim()),
+      ),
+    );
+    const isNeeded = (container: T) => needed.has(container.Labels?.["com.docker.compose.service"] ?? "");
+    const wave = remaining.filter((container) => !isNeeded(container));
+    if (wave.length === 0) return oneAtATime;
+    waves.push(wave);
+    remaining = remaining.filter(isNeeded);
+  }
+  return waves;
 }
 
 type DockerClientOptions = ConstructorParameters<typeof Docker>[0];
@@ -1287,30 +1325,38 @@ export async function createDockerBackend(
       throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
     }
 
-    for (const projectContainer of projectContainers) {
-      const container = docker.getContainer(projectContainer.Id);
+    const act = async (id: string) => {
+      const container = docker.getContainer(id);
 
       try {
         if (action === "start") {
           await container.start();
           forgetSample(container.id);
-          continue;
+          return;
         }
 
         if (action === "stop") {
           await container.stop();
           forgetSample(container.id);
-          continue;
+          return;
         }
 
         await container.remove({ force: true });
       } catch (error) {
         if ((action === "start" || action === "stop") && isAlreadyInDesiredStateError(error)) {
-          continue;
+          return;
         }
 
         throw error;
       }
+    };
+
+    // Each stop can take its full grace period, so independent services share the wait.
+    const waves = action === "stop" ? planComposeStop(projectContainers) : projectContainers.map((c) => [c]);
+    for (const wave of waves) {
+      const failures: unknown[] = [];
+      await forEachBounded(wave, (c) => act(c.Id).catch((error: unknown) => void failures.push(error)));
+      if (failures.length > 0) throw failures[0];
     }
   }
 
