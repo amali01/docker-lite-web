@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 export function useInventoryParams() {
   const [params, setParams] = useSearchParams();
@@ -46,6 +47,32 @@ export function usePage<T>(rows: T[], size = 40) {
       </nav>
     ),
   };
+}
+
+const USAGES = { all: "All", used: "In use", unused: "Unused" };
+
+/** Unknown usage matches neither side, so an item is never offered as unused on a guess. */
+export function matchesUsage(inUse: boolean | null | undefined, usage: string | null) {
+  return usage === "used" ? inUse === true : usage === "unused" ? inUse === false : true;
+}
+
+export function UsageFilter({ value, onChange, noun }: { value: string; onChange: (v: string) => void; noun: string }) {
+  return (
+    <ToggleGroup
+      type="single"
+      value={value || "all"}
+      onValueChange={(v) => v && onChange(v === "all" ? "" : v)}
+      variant="outline"
+      size="sm"
+      className="states"
+    >
+      {Object.entries(USAGES).map(([usage, label]) => (
+        <ToggleGroupItem key={usage} value={usage} aria-label={`Show ${label.toLowerCase()} ${noun}`}>
+          {label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
 }
 
 export function ReadError({ resource, retry, updated }: { resource: string; retry: () => unknown; updated?: number }) {

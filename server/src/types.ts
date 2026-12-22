@@ -12,6 +12,7 @@ import type {
   ContainerSummary,
   CreateNetworkPayload,
   CreateVolumePayload,
+  DiskUsage,
   EngineInfo,
   ResourceKind,
   TestEngineTargetPayload,
@@ -109,6 +110,9 @@ export interface DockerBackend {
   createNetwork(payload: CreateNetworkPayload): Promise<NetworkSummary>;
   removeNetwork(id: string): Promise<void>;
   execContainer(id: string, cols: number, rows: number): Promise<ExecSession>;
+  getDiskUsage(): Promise<DiskUsage>;
+  /** Removes all build cache no running build uses. */
+  clearBuildCache(): Promise<{ freedBytes: number }>;
   /** Reports which lists changed on the engine, until `signal` aborts; `onEnd` when the engine stops telling. */
   subscribeToChanges(
     onChange: (kinds: ResourceKind[]) => void,

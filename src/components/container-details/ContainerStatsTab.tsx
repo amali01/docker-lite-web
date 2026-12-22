@@ -3,6 +3,7 @@ import { Activity, Clock3 } from "lucide-react";
 import { ContainerStatsMiniChart } from "@/components/container-details/ContainerStatsMiniChart";
 import { STATS_POLL_INTERVAL_MS, useContainerStatsHistory } from "@/hooks/use-containers";
 import type { ContainerStatsSample, ContainerSummary } from "@/lib/api/types";
+import { formatBytes } from "@/lib/format-bytes";
 
 interface ContainerStatsTabProps {
   summary: ContainerSummary;
@@ -12,23 +13,6 @@ interface ContainerStatsTabProps {
 /** The chart shows every retained sample; the rows below would be a wall of text. */
 const RECENT_SAMPLE_ROWS = 6;
 const POLL_SECONDS = STATS_POLL_INTERVAL_MS / 1000;
-
-function formatBytes(value: number | null) {
-  if (!value || value <= 0) {
-    return "0 B";
-  }
-
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let size = value;
-  let unitIndex = 0;
-
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex += 1;
-  }
-
-  return `${size.toFixed(size >= 10 || unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
-}
 
 export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
   // Polling lives with this component: mounted only while the Stats tab is the

@@ -215,3 +215,8 @@ a skill.
   (`server/src/engine-targets/connection-test.ts`), and never use docker-modem's own ssh mode: it builds
   a URL Node 26 refuses, and it crashes the server when the link drops while a session opens or when
   `timeout` is set. `ssh-agent.ts` carries the requests instead.
+- Check that dockerode forwards the options you pass: `df()` and `pruneBuilder()` drop theirs
+  silently. Call `docker.modem.dial` and assert the request URL in a test
+  (`server/src/docker/disk-usage.ts`).
+- `/networks` never says who is attached and `/volumes` never gives sizes. The mock data has both, so
+  check list screens against a real engine (`pnpm dev:full`) too.

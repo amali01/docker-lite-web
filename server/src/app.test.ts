@@ -387,6 +387,28 @@ describe("DockLite backend app", () => {
     expect(listResponse.body.some((container: { name: string }) => container.name === "smoke-container")).toBe(true);
   });
 
+  it("reports disk usage, and clears the build cache only for the engine the caller confirmed", async () => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+    const { app, dir } = await createTestApp();
+    tmpDirs.push(dir);
+    const api = await createAuthenticatedApi(app);
+    const clear = () => api.post("/api/disk-usage/clear-build-cache");
+    const read = () => api.get("/api/disk-usage");
+
+    expect((await request(app).get("/api/disk-usage")).status).toBe(401);
+    expect((await request(app).post("/api/disk-usage/clear-build-cache")).status).toBe(401);
+    const before = (await read()).body.buildCache.sizeBytes;
+    expect(before).toBeGreaterThan(0);
+    expect((await clear()).status).toBe(409);
+    expect((await clear().set("X-DockLite-Engine", "another-engine")).status).toBe(409);
+    expect((await read()).body.buildCache.sizeBytes).toBe(before);
+
+    const { engineRevision } = (await api.get("/api/engine")).body;
+    const cleared = await clear().set("X-DockLite-Engine", engineRevision);
+    expect(cleared.body).toEqual({ freedBytes: before });
+    expect((await read()).body.buildCache.sizeBytes).toBe(0);
+  });
+
   it("returns available engine targets", async () => {
     process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();

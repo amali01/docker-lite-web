@@ -40,7 +40,7 @@ export function AppLayout() {
     };
   }, [refetch]);
   useEffect(() => {
-    const title = pathname.split("/")[1] || "dashboard";
+    const title = (pathname.split("/")[1] || "dashboard").replace("-", " ");
     if (!pathname.startsWith("/containers/")) document.title = title[0].toUpperCase() + title.slice(1) + " · DockLite";
     const el = main.current;
     if (!el) return;

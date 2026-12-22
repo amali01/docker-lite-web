@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { Box, HardDrive, LayoutDashboard, Network, Image, LogOut, Power, Settings } from "lucide-react";
+import { Box, ChartPie, HardDrive, LayoutDashboard, Network, Image, LogOut, Power, Settings } from "lucide-react";
 import { useLogout, useAuthSession, useAuthConfig } from "@/hooks/use-auth";
 import { useEngineInfo } from "@/hooks/use-engine";
 import { useShutdown } from "@/components/ShutdownProvider";
@@ -23,6 +23,7 @@ const navItems = [
   { to: "/images", icon: Image, label: "Images" },
   { to: "/volumes", icon: HardDrive, label: "Volumes" },
   { to: "/networks", icon: Network, label: "Networks" },
+  { to: "/disk-usage", icon: ChartPie, label: "Disk usage" },
 ];
 
 interface AppSidebarProps {

@@ -232,6 +232,23 @@ export interface NetworkSummary {
 /** The lists the UI shows, named as in their API paths and query keys. */
 export type ResourceKind = "containers" | "images" | "volumes" | "networks";
 
+export interface DiskUsageEntry {
+  count: number;
+  sizeBytes: number;
+  /** What removing everything unused of this kind would free. */
+  reclaimableBytes: number;
+}
+
+export interface DiskUsage {
+  images: DiskUsageEntry;
+  /** Only what containers wrote on top of their images. */
+  containers: DiskUsageEntry;
+  volumes: DiskUsageEntry;
+  buildCache: DiskUsageEntry;
+  /** Bytes by volume name; the plain volume list does not report sizes. */
+  volumeSizes: Record<string, number>;
+}
+
 export interface KeyValueInput {
   key: string;
   value: string;

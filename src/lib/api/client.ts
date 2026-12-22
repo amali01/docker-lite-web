@@ -121,10 +121,12 @@ type ApiRequestInit = RequestInit & {
   baseUrl?: string;
   auth?: boolean;
   onProgress?: (message: string) => void;
+  /** For a read that legitimately takes longer than the default 25 s. */
+  timeoutMs?: number;
 };
 
 export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promise<T> {
-  const { baseUrl, auth, onProgress, headers: callerHeaders, ...rest } = init ?? {};
+  const { baseUrl, auth, onProgress, timeoutMs, headers: callerHeaders, ...rest } = init ?? {};
   const includeAuth = auth ?? false;
   // Trimmed once and used for both the fetch and the token check, so they cannot disagree ("/" + "/api" would be "//api").
   const requestBase = (baseUrl ?? getApiBaseUrl()).trim().replace(/\/+$/, "");
@@ -133,7 +135,7 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
   // matching normal fetch-wrapper convention), but the bearer token is applied
   // last so a caller can never silently override or drop it when `auth: true`
   // was requested.
-  const revision = /^\/api\/(containers|volumes|networks|images)(\/|$)/.test(path) ? expectedEngine() : undefined;
+  const revision = /^\/api\/(containers|volumes|networks|images|disk-usage)(\/|$)/.test(path) ? expectedEngine() : undefined;
   const headers = {
     ...(revision ? { "X-DockLite-Engine": revision } : {}),
     Accept: onProgress ? "application/x-ndjson" : "application/json",
@@ -147,7 +149,7 @@ export async function apiRequest<T>(path: string, init?: ApiRequestInit): Promis
   };
 
   if (!rest.method || rest.method === "GET") {
-    const deadline = AbortSignal.timeout(25_000);
+    const deadline = AbortSignal.timeout(timeoutMs ?? 25_000);
     rest.signal = rest.signal ? AbortSignal.any([rest.signal, deadline]) : deadline;
   }
   const response = await fetch(`${requestBase}${path}`, {

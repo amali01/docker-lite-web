@@ -1,4 +1,4 @@
-import type { RestartPolicy } from "../../../src/lib/api/types";
+import type { DiskUsage, RestartPolicy } from "../../../src/lib/api/types";
 import { Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { randomUUID } from "node:crypto";
@@ -7,6 +7,7 @@ import Docker from "dockerode";
 import {
   mockContainerDetails,
   mockContainers,
+  mockDiskUsage,
   mockImages,
   mockNetworks,
   mockSystemInfo,
@@ -31,6 +32,7 @@ import {
   type DockerConnectionOptions,
 } from "../engine-targets/connection-test";
 import { subscribeToChanges } from "./changes";
+import { clearBuildCache, readDiskUsage } from "./disk-usage";
 import { formatBytes, formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
 
 const DEFAULT_SOCKET_PATH = process.env.DOCKLITE_DOCKER_SOCKET ?? "/var/run/docker.sock";
@@ -40,6 +42,7 @@ type MutableMockState = {
   images: ImageSummary[];
   volumes: VolumeSummary[];
   networks: NetworkSummary[];
+  diskUsage: DiskUsage;
 };
 
 type DockerNetworkStats = {
@@ -115,6 +118,7 @@ function cloneMockState(): MutableMockState {
     images: structuredClone(mockImages),
     volumes: structuredClone(mockVolumes),
     networks: structuredClone(mockNetworks),
+    diskUsage: structuredClone(mockDiskUsage),
   };
 }
 
@@ -755,6 +759,15 @@ export function createMockBackend(
       }
 
       state.networks = state.networks.filter((item) => item.id !== id);
+    },
+    async getDiskUsage() {
+      return structuredClone(state.diskUsage);
+    },
+    async clearBuildCache() {
+      const { sizeBytes, reclaimableBytes, count } = state.diskUsage.buildCache;
+      const left = sizeBytes - reclaimableBytes;
+      state.diskUsage.buildCache = { count: left ? count : 0, sizeBytes: left, reclaimableBytes: 0 };
+      return { freedBytes: reclaimableBytes };
     },
     // shortcut: the mock engine has no outside changes to report; its own lists refresh after each action anyway.
     async subscribeToChanges() {
@@ -2032,6 +2045,20 @@ export async function createDockerBackend(
       try {
         const network = docker.getNetwork(id);
         await network.remove();
+      } catch (error) {
+        throw createBackendError(error);
+      }
+    },
+    async getDiskUsage() {
+      try {
+        return await readDiskUsage(docker);
+      } catch (error) {
+        throw createBackendError(error);
+      }
+    },
+    async clearBuildCache() {
+      try {
+        return await clearBuildCache(docker);
       } catch (error) {
         throw createBackendError(error);
       }

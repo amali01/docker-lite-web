@@ -7,7 +7,7 @@ import { destructiveActionLabel } from "@/components/ConfirmDestructiveDialog";
 import { PromptDialog } from "@/components/PromptDialog";
 import { Button } from "@/components/ui/button";
 import { ResourceTable } from "@/components/ResourceTable";
-import { ReadError, useInventoryParams, usePage } from "@/components/Inventory";
+import { matchesUsage, ReadError, UsageFilter, useInventoryParams, usePage } from "@/components/Inventory";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
 import { useTableSelection } from "@/hooks/use-table-selection";
@@ -55,10 +55,14 @@ export default function Images() {
 
   const identify = (item: ImageSummary) => item.id;
   const label = (item: ImageSummary) => item.repository + ":" + item.tag;
-  const filtered = images.filter((item) =>
-    Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
+  const usage = params.get("usage") ?? "";
+  const filtered = images.filter(
+    (item) =>
+      matchesUsage(item.inUse, usage) &&
+      Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   );
   if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
+  if (params.get("sort") === "size") filtered.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
   const { rows, pager } = usePage(filtered);
   const selection = useTableSelection(rows.map(identify));
   const selectedImages = rows.filter((item) => selection.selectedIdSet.has(identify(item)));
@@ -168,6 +172,7 @@ export default function Images() {
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
+        <UsageFilter noun="images" value={usage} onChange={(v) => update({ usage: v })} />
         <select
           className="sort"
           aria-label="Sort images"
@@ -176,6 +181,7 @@ export default function Images() {
         >
           <option value="">Engine order</option>
           <option value="name">Name A–Z</option>
+          <option value="size">Largest</option>
         </select>
         {selection.selectedCount > 0 && (
           <Button
@@ -253,9 +259,9 @@ export default function Images() {
       ) : (
         !imagesQuery.error && (
           <div className="empty">
-            {filter ? (
+            {filter || usage ? (
               <>
-                No matches. <button onClick={() => setFilter("")}>Clear filters</button>
+                No matches. <button onClick={() => update({ q: "", usage: "" })}>Clear filters</button>
               </>
             ) : (
               "No images yet."

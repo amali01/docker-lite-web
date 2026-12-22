@@ -18,6 +18,7 @@ import ContainerDetails from "@/pages/ContainerDetails";
 import Images from "@/pages/Images";
 import Volumes from "@/pages/Volumes";
 import Networks from "@/pages/Networks";
+import DiskUsage from "@/pages/DiskUsage";
 import DockerSettings from "@/pages/DockerSettings";
 
 function ReconnectingBanner() {
@@ -130,6 +131,7 @@ const App = () => {
                   <Route path="/images" element={<Images />} />
                   <Route path="/volumes" element={<Volumes />} />
                   <Route path="/networks" element={<Networks />} />
+                  <Route path="/disk-usage" element={<DiskUsage />} />
                   <Route path="/settings" element={<DockerSettings />} />
                 </Route>
               </Route>

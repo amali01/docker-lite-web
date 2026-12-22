@@ -11,6 +11,7 @@ import {
   CreateEngineTargetPayload,
   CreateNetworkPayload,
   CreateVolumePayload,
+  DiskUsage,
   EngineInfo,
   EngineTarget,
   EngineTargetHealth,
@@ -296,6 +297,14 @@ export function removeNetwork(id: string) {
     auth: true,
     method: "DELETE",
   });
+}
+
+export function getDiskUsage(signal?: AbortSignal) {
+  return apiRequest<DiskUsage>("/api/disk-usage", { auth: true, signal, timeoutMs: 180_000 });
+}
+
+export function clearBuildCache() {
+  return apiRequest<{ freedBytes: number }>("/api/disk-usage/clear-build-cache", { auth: true, method: "POST" });
 }
 
 export interface ClientErrorReport {

@@ -7,10 +7,12 @@ import { destructiveActionLabel } from "@/components/ConfirmDestructiveDialog";
 import { PromptDialog } from "@/components/PromptDialog";
 import { Button } from "@/components/ui/button";
 import { ResourceTable } from "@/components/ResourceTable";
-import { ReadError, useInventoryParams, usePage } from "@/components/Inventory";
+import { matchesUsage, ReadError, UsageFilter, useInventoryParams, usePage } from "@/components/Inventory";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
+import { useDiskUsage } from "@/hooks/use-disk-usage";
 import { useTableSelection } from "@/hooks/use-table-selection";
+import { formatBytes } from "@/lib/format-bytes";
 import {
   useCreateVolume,
   useRemoveVolume,
@@ -24,6 +26,9 @@ import { VolumeSummary } from "@/lib/api/types";
 import { inferComposeProjectFromName } from "@/lib/resource-groups";
 
 const projectOf = (volume: VolumeSummary) => inferComposeProjectFromName(volume.name);
+
+/** Docker names a volume nobody named with 64 hex digits; the first 12 identify it, as for containers. */
+const isAnonymous = (volume: VolumeSummary) => /^[0-9a-f]{64}$/.test(volume.name);
 
 export default function Volumes() {
   const { filter, setFilter, params, update } = useInventoryParams();
@@ -42,10 +47,20 @@ export default function Volumes() {
   const identify = (item: VolumeSummary) => item.name;
   const reason = (item: VolumeSummary) => (item.inUse == null ? "Usage unknown" : item.inUse ? "In use" : "");
   const label = (item: VolumeSummary) => item.name;
-  const filtered = volumes.filter((item) =>
-    Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
+  const usage = params.get("usage") ?? "";
+  const filtered = volumes.filter(
+    (item) =>
+      matchesUsage(item.inUse, usage) &&
+      Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   );
+  // The volume list has no sizes; measuring them is slow, so they fill in when they arrive.
+  const diskUsage = useDiskUsage();
+  const sizes = diskUsage.data?.volumeSizes ?? {};
+  const sizeOf = (item: VolumeSummary) =>
+    Object.hasOwn(sizes, item.name) ? formatBytes(sizes[item.name]) : diskUsage.isLoading ? "Measuring…" : item.size;
   if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
+  const bytesOf = (item: VolumeSummary) => (Object.hasOwn(sizes, item.name) ? sizes[item.name] : 0);
+  if (params.get("sort") === "size") filtered.sort((a, b) => bytesOf(b) - bytesOf(a));
   const { rows, pager } = usePage(filtered);
   const eligible = rows.filter((item) => !reason(item));
   const selection = useTableSelection(eligible.map(identify));
@@ -148,6 +163,7 @@ export default function Volumes() {
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
+        <UsageFilter noun="volumes" value={usage} onChange={(v) => update({ usage: v })} />
         <select
           className="sort"
           aria-label="Sort volumes"
@@ -156,6 +172,7 @@ export default function Volumes() {
         >
           <option value="">Engine order</option>
           <option value="name">Name A–Z</option>
+          <option value="size">Largest</option>
         </select>
         {selection.selectedCount > 0 && (
           <Button
@@ -192,16 +209,20 @@ export default function Volumes() {
             <>
               <td>
                 <details>
-                  <summary>{item.name}</summary>
+                  <summary title={item.name}>{isAnonymous(item) ? item.name.slice(0, 12) + "…" : item.name}</summary>
+                  {isAnonymous(item) && <p className="select-all">{item.name}</p>}
                   <p>
-                    {item.driver} · {item.size}
+                    {item.driver} · {sizeOf(item)}
                   </p>
                   <p className="select-all">{item.mountpoint}</p>
                 </details>
-                <small>{reason(item) || "Unused"}</small>
+                <small>
+                  {isAnonymous(item) && "Anonymous · "}
+                  {reason(item) || "Unused"}
+                </small>
               </td>
               <td>{item.driver}</td>
-              <td>{item.size}</td>
+              <td>{sizeOf(item)}</td>
               <td>
                 <span className="truncate block select-all" title={item.mountpoint}>
                   {item.mountpoint}
@@ -213,9 +234,9 @@ export default function Volumes() {
       ) : (
         !volumesQuery.error && (
           <div className="empty">
-            {filter ? (
+            {filter || usage ? (
               <>
-                No matches. <button onClick={() => setFilter("")}>Clear filters</button>
+                No matches. <button onClick={() => update({ q: "", usage: "" })}>Clear filters</button>
               </>
             ) : (
               "No volumes yet."

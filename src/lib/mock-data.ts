@@ -1,6 +1,7 @@
 import type {
   ContainerDetails,
   ContainerSummary,
+  DiskUsage,
   EngineInfo,
   ImageSummary,
   NetworkSummary,
@@ -234,6 +235,23 @@ export const mockNetworks: NetworkSummary[] = [
   { id: "n4d5e6f7", name: "app-network", driver: "bridge", scope: "local", subnet: "172.20.0.0/16", gateway: "172.20.0.1", containers: 4 },
   { id: "n5e6f7g8", name: "monitoring-net", driver: "bridge", scope: "local", subnet: "172.21.0.0/16", gateway: "172.21.0.1", containers: 1 },
 ];
+
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+
+export const mockDiskUsage: DiskUsage = {
+  images: { count: 8, sizeBytes: 1.3 * GB, reclaimableBytes: 86 * MB },
+  containers: { count: 6, sizeBytes: 48 * MB, reclaimableBytes: 2 * MB },
+  volumes: { count: 5, sizeBytes: 4 * GB, reclaimableBytes: 1.6 * GB },
+  buildCache: { count: 42, sizeBytes: 3.2 * GB, reclaimableBytes: 3.2 * GB },
+  volumeSizes: {
+    "postgres-data": 2.1 * GB,
+    "redis-data": 45 * MB,
+    "grafana-storage": 320 * MB,
+    "backup-vol": 1.5 * GB,
+    "temp-cache": 89 * MB,
+  },
+};
 
 export const mockSystemInfo: EngineInfo = {
   connected: true,

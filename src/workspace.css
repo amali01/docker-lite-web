@@ -206,6 +206,82 @@ main h1 {
   background: hsl(var(--card));
   border-radius: var(--radius);
 }
+.disk {
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+}
+.disk li {
+  display: grid;
+  grid-template-columns: 11rem minmax(4rem, 1fr) 5rem 17rem;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 1rem 1.25rem;
+}
+.disk li + li {
+  border-top: 1px solid hsl(var(--border) / 0.7);
+}
+.disk-name {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.625rem;
+}
+.disk-name svg {
+  color: var(--ink-soft);
+}
+.disk-name h2 {
+  font: 500 0.875rem/1.5 var(--font-mono);
+}
+.disk-name small {
+  grid-column: 2;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+.disk-size {
+  order: 1;
+  font: 600 0.9375rem/1.5 var(--font-mono);
+  text-align: right;
+}
+.disk-bar {
+  display: flex;
+  height: 0.625rem;
+  border-radius: 2px;
+  background: hsl(var(--muted));
+  overflow: hidden;
+}
+.disk-bar span {
+  background: hsl(var(--primary));
+}
+/* Hatched, so what can be freed reads without relying on colour. */
+.disk-bar .unused {
+  background: repeating-linear-gradient(135deg, var(--branch) 0 3px, hsl(var(--muted)) 3px 6px);
+}
+.disk-action {
+  order: 2;
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+.disk-action a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@container workspace (max-width: 55rem) {
+  .disk li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .disk-size {
+    order: 0;
+  }
+  .disk-bar,
+  .disk-action {
+    grid-column: 1 / -1;
+  }
+}
 .inventory-heading {
   display: flex;
   align-items: center;
@@ -500,6 +576,9 @@ main h1 {
   }
 }
 .resources details summary {
+  /* Outside, so a long name does not leave the marker alone on its own line. */
+  list-style-position: outside;
+  margin-left: 0.95rem;
   font-weight: 550;
   overflow-wrap: anywhere;
 }

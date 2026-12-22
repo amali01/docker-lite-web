@@ -48,3 +48,19 @@ test("creates and removes a volume", async ({ page }) => {
 
   await expect(volumeRow).toHaveCount(0);
 });
+
+test("finds what takes up disk space and clears the build cache", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "Disk usage", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Disk usage" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Review unused volumes" }).click();
+  await expect(page.getByText("backup-vol", { exact: true })).toBeVisible();
+  await expect(page.getByText("postgres-data", { exact: true })).toHaveCount(0);
+
+  await page.goBack();
+  await page.getByRole("button", { name: "Clear build cache" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clear build cache" }).click();
+  await expect(page.getByText("Freed 3.2 GB")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear build cache" })).toHaveCount(0);
+});

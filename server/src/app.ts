@@ -5,6 +5,7 @@ import express, { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { DockLiteAuth } from "./auth/middleware";
 import { createContainersRouter } from "./routes/containers";
+import { createDiskUsageRouter } from "./routes/disk-usage";
 import { createEngineRouter } from "./routes/engine";
 import { createEventsRouter } from "./routes/events";
 import { createImagesRouter } from "./routes/images";
@@ -69,6 +70,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
   app.use("/api/images", auth.requireAuth(), createImagesRouter(resolveBackend));
   app.use("/api/volumes", auth.requireAuth(), createVolumesRouter(resolveBackend));
   app.use("/api/networks", auth.requireAuth(), createNetworksRouter(resolveBackend));
+  app.use("/api/disk-usage", auth.requireAuth(), createDiskUsageRouter(resolveBackend));
   app.use("/api/client-errors", auth.requireAuth(), createClientErrorsRouter());
 
   // Quit the app: stop the background server on the user's request. Auth-gated —
