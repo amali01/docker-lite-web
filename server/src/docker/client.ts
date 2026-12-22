@@ -1,5 +1,6 @@
 import type { RestartPolicy } from "../../../src/lib/api/types";
 import { Writable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import Docker from "dockerode";
@@ -1726,52 +1727,68 @@ export async function createDockerBackend(
           tail: live ? 0 : 500,
         });
 
-        let buffer = "";
-        let discardingLine = false;
         const maxPendingLineLength = 64 * 1024;
 
-        const handleStringData = (text: string) => {
-          if (discardingLine) {
-            const newline = text.indexOf("\n");
-            if (newline === -1) return;
-            text = text.slice(newline + 1);
-            discardingLine = false;
-          }
-          buffer += text;
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          if (buffer.length > maxPendingLineLength) {
-            lines.push(`${buffer.slice(0, maxPendingLineLength)} [truncated]`);
-            buffer = "";
-            discardingLine = true;
-          }
+        // One per stream: stdout and stderr interleave, and a character or a line can be split between chunks.
+        const createLineReader = () => {
+          const decoder = new StringDecoder("utf8");
+          let buffer = "";
+          let discardingLine = false;
 
-          const parsedLines = lines.filter(Boolean).map((raw) => {
-            const line = raw.length > maxPendingLineLength ? `${raw.slice(0, maxPendingLineLength)} [truncated]` : raw;
-            const firstSpace = line.indexOf(" ");
-            const rawMsg = (firstSpace === -1 ? line : line.slice(firstSpace + 1)).replace(/\r$/, "");
-            return {
-              time: firstSpace === -1 ? new Date().toISOString() : line.slice(0, firstSpace),
-              msg: rawMsg.replace(ANSI_ESCAPE_SEQUENCE, ""),
-            };
-          });
+          const read = (text: string) => {
+            if (discardingLine) {
+              const newline = text.indexOf("\n");
+              if (newline === -1) return;
+              text = text.slice(newline + 1);
+              discardingLine = false;
+            }
+            buffer += text;
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            if (buffer.length > maxPendingLineLength) {
+              lines.push(`${buffer.slice(0, maxPendingLineLength)} [truncated]`);
+              buffer = "";
+              discardingLine = true;
+            }
 
-          if (parsedLines.length > 0) {
-            onChunk({ containerId: id, lines: parsedLines });
-          }
+            const parsedLines = lines.filter(Boolean).map((raw) => {
+              const line = raw.length > maxPendingLineLength ? `${raw.slice(0, maxPendingLineLength)} [truncated]` : raw;
+              const firstSpace = line.indexOf(" ");
+              const rawMsg = (firstSpace === -1 ? line : line.slice(firstSpace + 1)).replace(/\r$/, "");
+              return {
+                time: firstSpace === -1 ? new Date().toISOString() : line.slice(0, firstSpace),
+                msg: rawMsg.replace(ANSI_ESCAPE_SEQUENCE, ""),
+              };
+            });
+
+            if (parsedLines.length > 0) {
+              onChunk({ containerId: id, lines: parsedLines });
+            }
+          };
+
+          return {
+            write: (chunk: Buffer) => read(decoder.write(chunk)),
+            /** Output that ends without a newline is still a line. */
+            end: () => read(decoder.end() + (buffer ? "\n" : "")),
+          };
         };
+        const readers = [createLineReader(), createLineReader()];
 
         if (info.Config.Tty) {
-          (stream as NodeJS.ReadableStream).on("data", (chunk: Buffer) => handleStringData(chunk.toString("utf8")));
+          (stream as NodeJS.ReadableStream).on("data", readers[0].write);
         } else {
-          const outStream = new Writable({
-            write(chunk: Buffer, encoding: string, callback: () => void) {
-              handleStringData(chunk.toString("utf8"));
-              callback();
-            },
-          });
-          docker.modem.demuxStream(stream, outStream, outStream);
+          const [stdout, stderr] = readers.map(
+            (reader) =>
+              new Writable({
+                write(chunk: Buffer, _encoding: string, callback: () => void) {
+                  reader.write(chunk);
+                  callback();
+                },
+              }),
+          );
+          docker.modem.demuxStream(stream, stdout, stderr);
         }
+        stream.once("end", () => readers.forEach((reader) => reader.end()));
 
         if (live) {
           stream.once("end", live.onEnd);

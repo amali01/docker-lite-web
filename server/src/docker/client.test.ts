@@ -204,7 +204,10 @@ vi.mock("dockerode", () => {
       followProgress(_stream: unknown, callback: (error: Error | null, output: unknown[]) => void) {
         callback(null, []);
       },
-      demuxStream() {},
+      /** Test frames: the first byte says which stream the rest of the chunk belongs to. */
+      demuxStream(stream: NodeJS.ReadableStream, out: NodeJS.WritableStream, err: NodeJS.WritableStream) {
+        stream.on("data", (frame: Buffer) => (frame[0] === 2 ? err : out).write(frame.subarray(1)));
+      },
     };
 
     getContainer(id: string) {
@@ -1373,6 +1376,44 @@ describe("container log line buffering", () => {
     expect(chunks.slice(0, 2).every((line) => line.endsWith("[truncated]") && line.length < 66_000)).toBe(true);
     expect(chunks[2]).toBe("after");
     await unsubscribe();
+  });
+});
+
+describe("container log text", () => {
+  async function follow(tty: boolean) {
+    const fixture = runningContainerFixture();
+    if (!fixture) throw new Error("missing fixture");
+    fixture.Config.Tty = tty;
+    const stream = new PassThrough();
+    engine.logStream.stream = stream;
+    const backend = await createDockerBackend({}, "tcp://test");
+    const lines: string[] = [];
+    await backend.subscribeToContainerLogs("original1", (chunk) => {
+      lines.push(...chunk.lines.map((line) => line.msg));
+    });
+    return { stream, lines };
+  }
+
+  it("keeps a character whole when it is split between chunks", async () => {
+    const { stream, lines } = await follow(true);
+    const bytes = Buffer.from("t caf\u00e9 \u{1F433}\n");
+    for (const byte of bytes) stream.write(Buffer.from([byte]));
+    expect(lines).toEqual(["caf\u00e9 \u{1F433}"]);
+  });
+
+  it("does not mix stdout and stderr when a line of one is cut by the other", async () => {
+    const { stream, lines } = await follow(false);
+    const frame = (source: 1 | 2, text: string) => stream.write(Buffer.concat([Buffer.from([source]), Buffer.from(text)]));
+    frame(1, "t out-");
+    frame(2, "t error\n");
+    frame(1, "put\n");
+    expect(lines).toEqual(["error", "out-put"]);
+  });
+
+  it("shows a last line that has no newline", async () => {
+    const { stream, lines } = await follow(true);
+    stream.end("t first\nt last words");
+    await vi.waitFor(() => expect(lines).toEqual(["first", "last words"]));
   });
 });
 
