@@ -211,3 +211,7 @@ a skill.
   32rem wide, 90dvh tall). A full-screen element with one of those roles is boxed
   into the corner unless the rule's selector excludes it — it happened to the
   shutdown screen.
+- Create Docker clients only through `createDockerClient`
+  (`server/src/engine-targets/connection-test.ts`), and never use docker-modem's own ssh mode: it builds
+  a URL Node 26 refuses, and it crashes the server when the link drops while a session opens or when
+  `timeout` is set. `ssh-agent.ts` carries the requests instead.

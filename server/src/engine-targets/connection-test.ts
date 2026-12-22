@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import type { Agent as HttpAgent } from "node:http";
 import { Agent } from "node:https";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import Docker from "dockerode";
 import { BackendError, EngineTargetHealth } from "../types";
 import { INSECURE_TCP_CODE, INSECURE_TCP_MESSAGE } from "./schemas";
 import { sanitizeHealthMessage } from "./profile";
+import { SshDockerAgent } from "./ssh-agent";
 
 type DockerOptions = ConstructorParameters<typeof Docker>[0];
 
@@ -15,7 +17,7 @@ type DockerOptions = ConstructorParameters<typeof Docker>[0];
  * reach Node's TLS `servername` (an HTTP Host header does not influence
  * certificate validation). @types/dockerode omits the field.
  */
-type DockerConnectionOptions = NonNullable<DockerOptions> & { agent?: Agent };
+export type DockerConnectionOptions = NonNullable<DockerOptions> & { agent?: Agent | HttpAgent };
 
 type ReadFileLike = (path: string) => Promise<Buffer>;
 type DockerInfoClient = {
@@ -42,7 +44,7 @@ export interface ConnectionTestResult {
 
 export interface ConnectionTestDependencies {
   readFile?: ReadFileLike;
-  createDockerClient?: (options: DockerOptions) => DockerInfoClient;
+  createDockerClient?: (options: DockerConnectionOptions) => DockerInfoClient;
   sshAgentPath?: string;
   /** Hard deadline for the probe. Overridable so tests need not wait it out. */
   timeoutMs?: number;
@@ -576,8 +578,8 @@ export async function testTcpTlsConnection(
 
   try {
     const { dockerOptions } = await createTcpTlsDockerConnectionConfig(input, dependencies);
-    const createDockerClient = dependencies.createDockerClient ?? ((options: DockerOptions) => new Docker(options));
-    const docker = createDockerClient({ ...dockerOptions, timeout: timeoutMs });
+    const connect = dependencies.createDockerClient ?? createDockerClient;
+    const docker = connect({ ...dockerOptions, timeout: timeoutMs });
     try {
       await withDeadline(docker.info(), timeoutMs);
     } finally {
@@ -598,6 +600,14 @@ export async function testTcpTlsConnection(
     // distinguishing detail from the client.
     return withNormalizedFailure(withSanitizedHealth(classifyTcpTlsFailure(error, checkedAt), secretPaths), logFailure);
   }
+}
+
+/** The one place a Docker client is made: over ssh the requests are plain HTTP, carried by the ssh agent. */
+export function createDockerClient(options: DockerConnectionOptions) {
+  if (options.protocol !== "ssh") return new Docker(options);
+  // No `timeout`: docker-modem would set it on the ssh channel, which has none, and crash the process.
+  const overSsh = { host: options.host, port: options.port, protocol: "http" as const, agent: options.agent, timeout: undefined };
+  return new Docker(overSsh);
 }
 
 export async function createSshDockerConnectionConfig(
@@ -669,6 +679,13 @@ export async function createSshDockerConnectionConfig(
     };
   }
 
+  dockerOptions.agent = new SshDockerAgent({
+    ...dockerOptions.sshOptions,
+    host: target.connection.host,
+    port: target.connection.port,
+    username: target.ssh.username,
+  });
+
   return {
     dockerOptions,
     endpoint: `ssh://${target.ssh.username}@${target.connection.host}`,
@@ -688,12 +705,14 @@ export async function testSshConnection(
 
   try {
     const { dockerOptions, hostKeyVerification } = await createSshDockerConnectionConfig(input, dependencies);
-    const createDockerClient = dependencies.createDockerClient ?? ((options: DockerOptions) => new Docker(options));
-    const docker = createDockerClient({ ...dockerOptions, timeout: timeoutMs });
+    const connect = dependencies.createDockerClient ?? createDockerClient;
+    const docker = connect({ ...dockerOptions, timeout: timeoutMs });
     try {
       await withDeadline(docker.info(), timeoutMs);
     } finally {
       hostKeyFailure = hostKeyVerification.failure;
+      // Also ends a login that is still waiting when the deadline passes.
+      dockerOptions.agent?.destroy();
     }
 
     return {

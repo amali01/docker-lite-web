@@ -23,7 +23,12 @@ import {
   NetworkSummary,
   VolumeSummary,
 } from "../types";
-import { createSshDockerConnectionConfig, createTcpTlsDockerConnectionConfig } from "../engine-targets/connection-test";
+import {
+  createDockerClient,
+  createSshDockerConnectionConfig,
+  createTcpTlsDockerConnectionConfig,
+  type DockerConnectionOptions,
+} from "../engine-targets/connection-test";
 import { formatBytes, formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
 
 const DEFAULT_SOCKET_PATH = process.env.DOCKLITE_DOCKER_SOCKET ?? "/var/run/docker.sock";
@@ -1057,18 +1062,16 @@ export function planComposeStop<T extends { Labels?: Record<string, string> }>(c
   return waves;
 }
 
-type DockerClientOptions = ConstructorParameters<typeof Docker>[0];
-
 export async function createDockerBackend(
-  dockerOptions: DockerClientOptions,
+  dockerOptions: DockerConnectionOptions,
   endpoint: string,
   selectedEngineId?: string,
 ): Promise<DockerBackend> {
-  if (dockerOptions?.socketPath) {
+  if (dockerOptions.socketPath) {
     await ensureSocketAccessible(dockerOptions.socketPath);
   }
 
-  const docker = new Docker(dockerOptions);
+  const docker = createDockerClient(dockerOptions);
 
   const listImages = async () => {
     try {
