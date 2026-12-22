@@ -1,3 +1,4 @@
+import { outdateDiskUsage } from "./use-disk-usage";
 import { useTargetKey } from "./use-target";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -189,6 +190,7 @@ export function useRunContainer() {
   return useMutation({
     mutationFn: runContainer,
     onSuccess: async () => {
+      outdateDiskUsage(queryClient);
       await queryClient.invalidateQueries({ queryKey: containersQueryKey });
     },
   });
@@ -203,6 +205,7 @@ export function useRunContainer() {
  * would turn the page that is navigating away into "Container not found".
  */
 export function invalidateContainerQueries(queryClient: QueryClient, { removed = false } = {}) {
+  outdateDiskUsage(queryClient);
   return Promise.all([
     ...[containersQueryKey, engineQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     ...[containerDetailsQueryKey, containerInspectQueryKey, containerStatsQueryKey].map((queryKey) =>

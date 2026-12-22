@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { containerDetailsQueryKey, containerInspectQueryKey } from "@/hooks/use-containers";
+import { outdateDiskUsage } from "@/hooks/use-disk-usage";
 import { attachStreamTicket, resolveStreamEndpoint } from "@/lib/api/client";
 import type { ResourceKind } from "@/lib/api/types";
 
@@ -29,6 +30,7 @@ export function useLiveUpdates(scope: string, enabled: boolean) {
     // One refresh at a time: restarting a slow one on every event could keep it from ever finishing.
     const refresh = async (kinds: ResourceKind[]) => {
       for (const kind of kinds) pending.add(kind);
+      outdateDiskUsage(queryClient);
       if (refreshing) return;
       refreshing = true;
       try {

@@ -58,7 +58,12 @@ test("finds what takes up disk space and clears the build cache", async ({ page 
   await expect(page.getByText("backup-vol", { exact: true })).toBeVisible();
   await expect(page.getByText("postgres-data", { exact: true })).toHaveCount(0);
 
-  await page.goBack();
+  // Deleting something has to show when coming back, or it looks as if it failed.
+  await page.getByRole("button", { name: "Remove backup-vol" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete volume" }).click();
+  await expect(page.getByText("Removed backup-vol")).toBeVisible();
+  await page.getByRole("link", { name: "Disk usage", exact: true }).click();
+  await expect(page.getByText("89 MB not used by any container")).toBeVisible();
   await page.getByRole("button", { name: "Clear build cache" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Clear build cache" }).click();
   await expect(page.getByText("Freed 3.2 GB")).toBeVisible();

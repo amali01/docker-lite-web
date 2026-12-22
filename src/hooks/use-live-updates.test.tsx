@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { type InvalidateQueryFilters, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLiveUpdates } from "@/hooks/use-live-updates";
@@ -31,6 +31,7 @@ function setHidden(hidden: boolean) {
 describe("useLiveUpdates", () => {
   let client: QueryClient;
   let invalidated: string[];
+  let outdated: number;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -38,8 +39,9 @@ describe("useLiveUpdates", () => {
     FakeEventSource.all = [];
     client = new QueryClient();
     invalidated = [];
+    outdated = 0;
     vi.spyOn(client, "invalidateQueries").mockImplementation(async (filters) => {
-      invalidated.push(String(filters?.queryKey?.[0]));
+      note(filters);
     });
   });
   afterEach(() => {
@@ -47,6 +49,13 @@ describe("useLiveUpdates", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+
+  /** Disk usage is only marked out of date (refetchType "none"), never measured again by an event. */
+  function note(filters?: InvalidateQueryFilters) {
+    if (filters?.refetchType === "none") outdated++;
+    else invalidated.push(String(filters?.queryKey?.[0]));
+    return filters?.refetchType === "none";
+  }
 
   function start(enabled = true) {
     const wrapper = ({ children }: PropsWithChildren) => (
@@ -66,12 +75,13 @@ describe("useLiveUpdates", () => {
     latest().emit("change", ["images"]);
     await settle();
     expect(invalidated).toEqual(["images"]);
+    expect(outdated).toBeGreaterThan(0);
   });
 
   it("runs one refresh at a time and keeps what arrives meanwhile for the next", async () => {
     let finish = () => {};
     vi.mocked(client.invalidateQueries).mockImplementation((filters) => {
-      invalidated.push(String(filters?.queryKey?.[0]));
+      if (note(filters)) return Promise.resolve();
       return new Promise((resolve) => (finish = resolve));
     });
     start();

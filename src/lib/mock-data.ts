@@ -1,7 +1,6 @@
 import type {
   ContainerDetails,
   ContainerSummary,
-  DiskUsage,
   EngineInfo,
   ImageSummary,
   NetworkSummary,
@@ -210,14 +209,14 @@ export const mockContainerDetails: Record<string, ContainerDetails> = {
 };
 
 export const mockImages: ImageSummary[] = [
-  { id: "sha256:a1b2c3", repository: "nginx", tag: "alpine", size: "42.5 MB", sizeBytes: 44564480, created: "2026-03-20", inUse: true },
-  { id: "sha256:b2c3d4", repository: "postgres", tag: "16", size: "412 MB", sizeBytes: 432013312, created: "2026-03-15", inUse: true },
-  { id: "sha256:c3d4e5", repository: "redis", tag: "7-alpine", size: "32.1 MB", sizeBytes: 33659289, created: "2026-03-18", inUse: true },
-  { id: "sha256:d4e5f6", repository: "node", tag: "20-slim", size: "245 MB", sizeBytes: 256901120, created: "2026-03-22", inUse: true },
-  { id: "sha256:e5f6g7", repository: "python", tag: "3.12-slim", size: "155 MB", sizeBytes: 162529280, created: "2026-03-19", inUse: true },
-  { id: "sha256:f6g7h8", repository: "grafana/grafana", tag: "latest", size: "380 MB", sizeBytes: 398458880, created: "2026-03-25", inUse: true },
-  { id: "sha256:g7h8i9", repository: "ubuntu", tag: "24.04", size: "78 MB", sizeBytes: 81788928, created: "2026-03-10", inUse: false },
-  { id: "sha256:h8i9j0", repository: "alpine", tag: "3.19", size: "7.8 MB", sizeBytes: 8178892, created: "2026-03-12", inUse: false },
+  { id: "sha256:a1b2c3", repository: "nginx", tag: "alpine", size: "42.5 MB", sizeBytes: 42500000, created: "2026-03-20", inUse: true },
+  { id: "sha256:b2c3d4", repository: "postgres", tag: "16", size: "412 MB", sizeBytes: 412000000, created: "2026-03-15", inUse: true },
+  { id: "sha256:c3d4e5", repository: "redis", tag: "7-alpine", size: "32.1 MB", sizeBytes: 32100000, created: "2026-03-18", inUse: true },
+  { id: "sha256:d4e5f6", repository: "node", tag: "20-slim", size: "245 MB", sizeBytes: 245000000, created: "2026-03-22", inUse: true },
+  { id: "sha256:e5f6g7", repository: "python", tag: "3.12-slim", size: "155 MB", sizeBytes: 155000000, created: "2026-03-19", inUse: true },
+  { id: "sha256:f6g7h8", repository: "grafana/grafana", tag: "latest", size: "380 MB", sizeBytes: 380000000, created: "2026-03-25", inUse: true },
+  { id: "sha256:g7h8i9", repository: "ubuntu", tag: "24.04", size: "78 MB", sizeBytes: 78000000, created: "2026-03-10", inUse: false },
+  { id: "sha256:h8i9j0", repository: "alpine", tag: "3.19", size: "7.8 MB", sizeBytes: 7800000, created: "2026-03-12", inUse: false },
 ];
 
 export const mockVolumes: VolumeSummary[] = [
@@ -236,21 +235,20 @@ export const mockNetworks: NetworkSummary[] = [
   { id: "n5e6f7g8", name: "monitoring-net", driver: "bridge", scope: "local", subnet: "172.21.0.0/16", gateway: "172.21.0.1", containers: 1 },
 ];
 
-const GB = 1024 ** 3;
-const MB = 1024 ** 2;
+const GB = 1000 ** 3;
+const MB = 1000 ** 2;
 
-export const mockDiskUsage: DiskUsage = {
-  images: { count: 8, sizeBytes: 1.3 * GB, reclaimableBytes: 86 * MB },
-  containers: { count: 6, sizeBytes: 48 * MB, reclaimableBytes: 2 * MB },
-  volumes: { count: 5, sizeBytes: 4 * GB, reclaimableBytes: 1.6 * GB },
-  buildCache: { count: 42, sizeBytes: 3.2 * GB, reclaimableBytes: 3.2 * GB },
+/** What the lists themselves do not carry; the mock engine adds up the rest from them. */
+export const mockDiskUsage = {
+  buildCache: [1.8 * GB, 1.4 * GB],
   volumeSizes: {
     "postgres-data": 2.1 * GB,
     "redis-data": 45 * MB,
     "grafana-storage": 320 * MB,
     "backup-vol": 1.5 * GB,
     "temp-cache": 89 * MB,
-  },
+  } as Record<string, number>,
+  containerSizes: { a1b2c3d4e5f6: 12 * MB, b2c3d4e5f6g7: 34 * MB, e5f6g7h8i9j0: 420 * MB } as Record<string, number>,
 };
 
 export const mockSystemInfo: EngineInfo = {

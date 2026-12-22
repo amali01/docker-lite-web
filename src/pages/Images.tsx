@@ -7,10 +7,12 @@ import { destructiveActionLabel } from "@/components/ConfirmDestructiveDialog";
 import { PromptDialog } from "@/components/PromptDialog";
 import { Button } from "@/components/ui/button";
 import { ResourceTable } from "@/components/ResourceTable";
-import { matchesUsage, ReadError, UsageFilter, useInventoryParams, usePage } from "@/components/Inventory";
+import { matchesText, matchesUsage, ReadError, UsageFilter, useInventoryParams, usePage } from "@/components/Inventory";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
+import { outdateDiskUsage } from "@/hooks/use-disk-usage";
 import { useTableSelection } from "@/hooks/use-table-selection";
+import { formatDiskBytes } from "@/lib/format-bytes";
 import { useImages, usePullImage, useRemoveImage, imagesQueryKey } from "@/hooks/use-images";
 import { removeImage } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
@@ -59,13 +61,14 @@ export default function Images() {
   const filtered = images.filter(
     (item) =>
       matchesUsage(item.inUse, usage) &&
-      Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
+      matchesText(filter, [item.repository, item.tag, ...(item.tags ?? []), item.id, item.size, item.created]),
   );
   if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
   if (params.get("sort") === "size") filtered.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
   const { rows, pager } = usePage(filtered);
   const selection = useTableSelection(rows.map(identify));
   const selectedImages = rows.filter((item) => selection.selectedIdSet.has(identify(item)));
+  const selectedBytes = selectedImages.reduce((sum, image) => sum + (image.sizeBytes ?? 0), 0);
   const locked = !!(imagesQuery.error || progress || removeMutation.isPending);
 
   if (imagesQuery.isLoading) {
@@ -131,7 +134,10 @@ export default function Images() {
       verb: "Removed",
       noun: "image",
       ...(project ? { context: project } : {}),
-    }).finally(() => queryClient.invalidateQueries({ queryKey: imagesQueryKey })); // one refetch per batch, not per item
+    }).finally(() => {
+      outdateDiskUsage(queryClient);
+      return queryClient.invalidateQueries({ queryKey: imagesQueryKey }); // one refetch per batch, not per item
+    });
 
   const handleBulkAction = async () => {
     if (selectedImages.length === 0) return;
@@ -192,6 +198,8 @@ export default function Images() {
           >
             <Trash2 size={16} />
             Delete {selection.selectedCount} selected
+            {/* Layers shared with images that stay are not freed, so the sum is the most it can be. */}
+            {selectedBytes > 0 && " · up to " + formatDiskBytes(selectedBytes)}
           </Button>
         )}
       </div>
@@ -237,7 +245,10 @@ export default function Images() {
                     </p>
                   ))}
                 </details>
-                <small>{item.inUse == null ? "Usage unknown" : item.inUse ? "In use" : "Unused"}</small>
+                <small>
+                  {item.inUse == null ? "Usage unknown" : item.inUse ? "In use" : "Unused"}
+                  <span className="size-inline"> · {item.size}</span>
+                </small>
               </td>
               <td>
                 <span className="truncate block">{item.id}</span>

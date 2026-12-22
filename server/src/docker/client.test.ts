@@ -767,6 +767,15 @@ describe("pullImage against the engine (M5)", () => {
 // M6 regression guard: the volume list used to stamp `new Date()` on every row,
 // so a volume created years ago reported today's date.
 describe("listVolumes created date (M6)", () => {
+  it("calls a size unknown when Docker did not work it out, not zero", async () => {
+    engine.volumes = [
+      { Name: "a", Driver: "local", Mountpoint: "/a", UsageData: { Size: -1, RefCount: -1 } },
+      { Name: "b", Driver: "local", Mountpoint: "/b", UsageData: { Size: 0, RefCount: 0 } },
+    ];
+    const backend = await createDockerBackend({}, "tcp://test");
+    expect((await backend.listVolumes()).map((volume) => volume.size)).toEqual(["Unknown", "0 B"]);
+  });
+
   it("reports the engine's CreatedAt, not today", async () => {
     engine.volumes = [
       {

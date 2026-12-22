@@ -3,16 +3,17 @@ import type { DiskUsage, DiskUsageEntry } from "../../../src/lib/api/types";
 
 /** API 1.52+ sends totals; with `verbose` it also sends the items, and leaves out the older arrays. */
 type Totals<Item> = { TotalCount?: number; TotalSize?: number; Reclaimable?: number; Items?: Item[] | null };
+type ContainerItem = { Id: string; State?: string; SizeRw?: number };
 type VolumeItem = { Name: string; UsageData?: { Size: number; RefCount: number } | null };
 
 export type DiskUsageResponse = {
   ImageUsage?: Totals<unknown>;
-  ContainerUsage?: Totals<unknown>;
+  ContainerUsage?: Totals<ContainerItem>;
   VolumeUsage?: Totals<VolumeItem>;
   BuildCacheUsage?: Totals<unknown>;
   LayersSize?: number;
   Images?: Array<{ Containers: number; Size: number; SharedSize: number }> | null;
-  Containers?: Array<{ State?: string; SizeRw?: number }> | null;
+  Containers?: ContainerItem[] | null;
   Volumes?: VolumeItem[] | null;
   BuildCache?: Array<{ InUse: boolean; Shared: boolean; Size: number }> | null;
 };
@@ -40,7 +41,7 @@ const fromTotals = (usage: Totals<unknown>): DiskUsageEntry => ({
 /** The engine's own totals when it sends them; otherwise the same figures worked out from the items. */
 export function summarizeDiskUsage(response: DiskUsageResponse): DiskUsage {
   const images = response.Images ?? [];
-  const containers = response.Containers ?? [];
+  const containers = response.ContainerUsage?.Items ?? response.Containers ?? [];
   const volumes = response.VolumeUsage?.Items ?? response.Volumes ?? [];
   const cache = (response.BuildCache ?? []).filter((entry) => !entry.Shared);
   const live = ["running", "paused", "restarting"];
@@ -86,6 +87,8 @@ export function summarizeDiskUsage(response: DiskUsageResponse): DiskUsage {
     volumeSizes: Object.fromEntries(
       volumes.flatMap(({ Name, UsageData }) => (UsageData && UsageData.Size >= 0 ? [[Name, UsageData.Size]] : [])),
     ),
+    // Docker leaves SizeRw out for a container that wrote nothing.
+    containerSizes: Object.fromEntries(containers.map(({ Id, SizeRw }) => [Id.slice(0, 12), known(SizeRw)])),
   };
 }
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -75,14 +76,41 @@ export function UsageFilter({ value, onChange, noun }: { value: string; onChange
   );
 }
 
-export function ReadError({ resource, retry, updated }: { resource: string; retry: () => unknown; updated?: number }) {
+/** Whether any of the given texts contains the filter. Pass what the row shows, never hidden fields. */
+export function matchesText(filter: string, texts: string[]) {
+  return texts.join(" ").toLowerCase().includes(filter.trim().toLowerCase());
+}
+
+/** Says why sizes are missing next to a list that is sorted by them or shows them. */
+export function SizesNotice({ query }: { query: Pick<UseQueryResult, "isFetching" | "error" | "refetch"> }) {
+  if (query.isFetching) return <p role="status">Measuring sizes…</p>;
+  if (!query.error) return null;
+  return (
+    <p role="alert">
+      Couldn’t measure sizes. {query.error.message}{" "}
+      <button className="text-link" onClick={() => void query.refetch()}>
+        Retry
+      </button>
+    </p>
+  );
+}
+
+interface ReadErrorProps {
+  resource: string;
+  retry: () => unknown;
+  updated?: number;
+  /** What the engine said, where that is more use than the general advice. */
+  reason?: string;
+}
+
+export function ReadError({ resource, retry, updated, reason }: ReadErrorProps) {
   return (
     <div className="read-error" role="alert">
       <span>
-        Couldn’t refresh {resource}.{" "}
+        Couldn’t refresh {resource}. {reason && reason + " "}
         {updated
           ? "Showing data from " + new Date(updated).toLocaleTimeString()
-          : "Check engine access and permissions."}
+          : !reason && "Check engine access and permissions."}
       </span>
       <button onClick={() => void retry()}>Retry</button>
       <Link to="/settings#connection">Open Settings</Link>

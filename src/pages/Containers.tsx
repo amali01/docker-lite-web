@@ -24,10 +24,12 @@ import {
   useStopComposeProject,
 } from "@/hooks/use-containers";
 import { describeContainerRemoval, useContainerActions } from "@/hooks/use-container-actions";
+import { useDiskUsage } from "@/hooks/use-disk-usage";
 import { useTableSelection } from "@/hooks/use-table-selection";
+import { formatDiskBytes, formatDiskTotal } from "@/lib/format-bytes";
 import { useEngineInfo } from "@/hooks/use-engine";
 import { ContainerSummary, RunContainerPayload } from "@/lib/api/types";
-import { usePage, useInventoryParams, ReadError } from "@/components/Inventory";
+import { usePage, useInventoryParams, ReadError, SizesNotice } from "@/components/Inventory";
 import { engineHostFromEndpoint } from "@/lib/port-links";
 import { useResourceGroups } from "@/lib/resource-groups";
 
@@ -54,6 +56,12 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
   const stopComposeProjectMutation = useStopComposeProject();
   const removeComposeProjectMutation = useRemoveComposeProject();
   const containers = containersQuery.data ?? EMPTY;
+  // Measured only for someone who asks for it: the list itself is polled, and this is slow.
+  const bySize = sort === "size";
+  const diskUsage = useDiskUsage(bySize);
+  // Rows move when the sizes arrive, which would drop a selection made before that.
+  const settling = bySize && diskUsage.isFetching;
+  const sizes = bySize ? diskUsage.data?.containerSizes : undefined;
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -72,8 +80,9 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
       const field = sort === "cpu" ? "cpuPercent" : "memPercent";
       matches.sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
     }
+    if (sizes) matches.sort((a, b) => (sizes[b.id] ?? 0) - (sizes[a.id] ?? 0));
     return matches;
-  }, [containers, filter, status, sort]);
+  }, [containers, filter, status, sort, sizes]);
   const { rows, pager } = usePage(filtered, dashboard ? 8 : 32);
   const selection = useTableSelection(rows.map(idOf));
   const selectedContainers = rows.filter((c) => selection.selectedIdSet.has(c.id));
@@ -93,7 +102,11 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
     removeComposeProjectMutation.isPending;
   const prefix = dashboard ? "dashboard " : "";
   const locked = Boolean(
-    engineQuery.data?.connected === false || containersQuery.error || engineQuery.error || stackPending || progress,
+    engineQuery.data?.connected === false ||
+    containersQuery.error ||
+    engineQuery.error ||
+    stackPending ||
+    progress,
   );
   const [retry, setRetry] = useState<"start" | "stop" | "restart" | "remove" | null>(null);
   const handleAction = async (
@@ -221,6 +234,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
           <td>
             <Checkbox
               aria-label={"Select " + prefix + "container " + name}
+              disabled={settling}
               checked={selection.selectedIdSet.has(c.id)}
               onCheckedChange={(v) => selection.toggleOne(c.id, v === true)}
             />
@@ -248,6 +262,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
                   : c.watch.state}
               </button>
             )}
+            {sizes && <span className="subline">{c.id in sizes ? formatDiskBytes(sizes[c.id]) + " written" : "Size not measured yet"}</span>}
             <span className="phone-status">
               <StatusBadge status={c.status} />
             </span>
@@ -362,6 +377,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
           <option value="attention">Status</option>
           <option value="cpu">Highest CPU</option>
           <option value="memory">Highest memory</option>
+          <option value="size">Most disk space</option>
         </select>
         {dashboard && (
           <Link className="text-sm text-link inline-flex gap-1 items-center" to="/containers">
@@ -374,6 +390,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
           <div className="bulk-actions">
             <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
               {selection.selectedCount} selected
+              {sizes && " · " + formatDiskTotal(selectedContainers.map((c) => sizes[c.id]))}
             </span>
             <button
               type="button"
@@ -434,6 +451,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
       {containersQuery.error && (
         <ReadError resource="containers" retry={containersQuery.refetch} updated={containersQuery.dataUpdatedAt} />
       )}
+      {bySize && <SizesNotice query={diskUsage} />}
       {containersQuery.isLoading ? (
         <ApiState title="Loading containers" description="Reading the engine inventory…" />
       ) : !rows.length ? (
@@ -457,6 +475,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
                 <th scope="col">
                   <Checkbox
                     aria-label={"Select all " + prefix + "containers"}
+                    disabled={settling}
                     checked={selection.allSelected || (selection.partiallySelected ? "indeterminate" : false)}
                     onCheckedChange={(v) => selection.toggleAll(v === true)}
                   />
@@ -506,6 +525,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
                     selection={
                       <Checkbox
                         aria-label={"Select visible members of " + project}
+                        disabled={settling}
                         checked={group.allSelected || (group.partiallySelected ? "indeterminate" : false)}
                         onCheckedChange={(v) => items.forEach((c) => selection.toggleOne(c.id, v === true))}
                       />

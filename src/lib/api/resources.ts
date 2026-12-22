@@ -299,8 +299,8 @@ export function removeNetwork(id: string) {
   });
 }
 
-export function getDiskUsage(signal?: AbortSignal) {
-  return apiRequest<DiskUsage>("/api/disk-usage", { auth: true, signal, timeoutMs: 180_000 });
+export function getDiskUsage() {
+  return apiRequest<DiskUsage>("/api/disk-usage", { auth: true, timeoutMs: 180_000 });
 }
 
 export function clearBuildCache() {

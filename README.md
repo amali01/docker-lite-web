@@ -179,7 +179,7 @@ expose them deliberately; see the comments at the top of `docker-compose.yml`.
 - Volumes: list with sizes, create, remove, and find the unused ones
 - Networks: list, create, remove
 - Disk usage: what Docker takes up and what is not in use, with one-click clearing of the build cache
-- Live updates: changes made from a terminal or another tool show up at once
+- Live updates: containers, images, volumes and networks changed from a terminal or another tool show up at once
 - Multiple engine targets (local socket, SSH and TCP with TLS), switchable from the UI
 - In-app **Quit**, and a **mock backend** mode for smoke tests and UI development
 

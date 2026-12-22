@@ -220,3 +220,6 @@ a skill.
   (`server/src/docker/disk-usage.ts`).
 - `/networks` never says who is attached and `/volumes` never gives sizes. The mock data has both, so
   check list screens against a real engine (`pnpm dev:full`) too.
+- Call `outdateDiskUsage` (`src/hooks/use-disk-usage.ts`) after anything that removes or creates images,
+  volumes or containers. Its figures are cached, and showing the old ones after a deletion looks as if
+  the deletion failed.

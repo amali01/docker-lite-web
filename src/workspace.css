@@ -206,6 +206,10 @@ main h1 {
   background: hsl(var(--card));
   border-radius: var(--radius);
 }
+/* Stands in for the size column where that is hidden. */
+.size-inline {
+  display: none;
+}
 .disk {
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
@@ -753,6 +757,9 @@ main h1 {
   }
   .resources :nth-child(2):not([colspan]):is(th, td) {
     width: auto;
+  }
+  .size-inline {
+    display: inline;
   }
 }
 @container rows (max-width:43rem) {

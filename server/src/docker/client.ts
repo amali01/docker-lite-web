@@ -1,4 +1,4 @@
-import type { DiskUsage, RestartPolicy } from "../../../src/lib/api/types";
+import type { RestartPolicy } from "../../../src/lib/api/types";
 import { Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { randomUUID } from "node:crypto";
@@ -33,6 +33,7 @@ import {
 } from "../engine-targets/connection-test";
 import { subscribeToChanges } from "./changes";
 import { clearBuildCache, readDiskUsage } from "./disk-usage";
+import { formatDiskBytes } from "../../../src/lib/format-bytes";
 import { formatBytes, formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
 
 const DEFAULT_SOCKET_PATH = process.env.DOCKLITE_DOCKER_SOCKET ?? "/var/run/docker.sock";
@@ -42,7 +43,7 @@ type MutableMockState = {
   images: ImageSummary[];
   volumes: VolumeSummary[];
   networks: NetworkSummary[];
-  diskUsage: DiskUsage;
+  buildCache: number[];
 };
 
 type DockerNetworkStats = {
@@ -118,7 +119,7 @@ function cloneMockState(): MutableMockState {
     images: structuredClone(mockImages),
     volumes: structuredClone(mockVolumes),
     networks: structuredClone(mockNetworks),
-    diskUsage: structuredClone(mockDiskUsage),
+    buildCache: [...mockDiskUsage.buildCache],
   };
 }
 
@@ -332,7 +333,7 @@ function summarizeStats(stats: DockerStatsSnapshot) {
     netIO,
     blockIO: ["read", "write"]
       .map((op) =>
-        formatBytes(
+        formatDiskBytes(
           (stats.blkio_stats?.io_service_bytes_recursive ?? [])
             .filter((entry) => entry.op.toLowerCase() === op)
             .reduce((total, entry) => total + entry.value, 0),
@@ -760,14 +761,30 @@ export function createMockBackend(
 
       state.networks = state.networks.filter((item) => item.id !== id);
     },
+    // Worked out from the lists, so that deleting something shows here as it does on a real engine.
     async getDiskUsage() {
-      return structuredClone(state.diskUsage);
+      const { volumeSizes, containerSizes } = mockDiskUsage;
+      const sizeIn = (sizes: Record<string, number>, key: string) => (Object.hasOwn(sizes, key) ? sizes[key] : 0);
+      const entry = (items: Array<{ size: number; unused: boolean }>) => ({
+        count: items.length,
+        sizeBytes: items.reduce((sum, item) => sum + item.size, 0),
+        reclaimableBytes: items.reduce((sum, item) => sum + (item.unused ? item.size : 0), 0),
+      });
+      return {
+        images: entry(state.images.map((image) => ({ size: image.sizeBytes ?? 0, unused: !image.inUse }))),
+        volumes: entry(state.volumes.map((v) => ({ size: sizeIn(volumeSizes, v.name), unused: !v.inUse }))),
+        containers: entry(
+          state.containers.map((c) => ({ size: sizeIn(containerSizes, c.id), unused: c.status === "stopped" })),
+        ),
+        buildCache: entry(state.buildCache.map((size) => ({ size, unused: true }))),
+        volumeSizes: Object.fromEntries(state.volumes.map(({ name }) => [name, sizeIn(volumeSizes, name)])),
+        containerSizes: Object.fromEntries(state.containers.map(({ id }) => [id, sizeIn(containerSizes, id)])),
+      };
     },
     async clearBuildCache() {
-      const { sizeBytes, reclaimableBytes, count } = state.diskUsage.buildCache;
-      const left = sizeBytes - reclaimableBytes;
-      state.diskUsage.buildCache = { count: left ? count : 0, sizeBytes: left, reclaimableBytes: 0 };
-      return { freedBytes: reclaimableBytes };
+      const freedBytes = state.buildCache.reduce((sum, size) => sum + size, 0);
+      state.buildCache = [];
+      return { freedBytes };
     },
     // shortcut: the mock engine has no outside changes to report; its own lists refresh after each action anyway.
     async subscribeToChanges() {
@@ -1162,7 +1179,7 @@ export async function createDockerBackend(
           repository,
           tags: image.RepoTags ?? [],
           tag,
-          size: formatBytes(image.Size) ?? "unknown",
+          size: formatDiskBytes(image.Size),
           created: formatCreatedDate(formatUnixDate(image.Created)),
           sizeBytes: image.Size,
           inUse: used && used.has(image.Id),
@@ -1962,7 +1979,7 @@ export async function createDockerBackend(
           id: inspected.Id,
           repository,
           tag,
-          size: formatBytes(inspected.Size) ?? "unknown",
+          size: formatDiskBytes(inspected.Size),
           created: formatCreatedDate(inspected.Created),
         };
       } catch (error) {
@@ -2002,7 +2019,8 @@ export async function createDockerBackend(
           driver: volume.Driver,
           mountpoint: volume.Mountpoint,
           created: formatCreatedDate(readVolumeCreatedAt(volume)),
-          size: formatBytes(volume.UsageData?.Size) ?? "Unknown",
+          // Docker sends -1 for a size it did not work out.
+          size: volume.UsageData && volume.UsageData.Size >= 0 ? formatDiskBytes(volume.UsageData.Size) : "Unknown",
           inUse: attached
             ? attached.has(volume.Name)
             : volume.UsageData?.RefCount == null || volume.UsageData.RefCount < 0
@@ -2025,7 +2043,7 @@ export async function createDockerBackend(
           driver: details.Driver,
           mountpoint: details.Mountpoint,
           created: formatCreatedDate(readVolumeCreatedAt(details)),
-          size: formatBytes(details.UsageData?.Size) ?? "0 B",
+          size: formatDiskBytes(details.UsageData?.Size),
           inUse: (details.UsageData?.RefCount ?? 0) > 0,
         };
       } catch (error) {

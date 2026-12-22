@@ -9,7 +9,7 @@ describe("summarizeDiskUsage", () => {
     const totals = { TotalCount: 3, TotalSize: 100, Reclaimable: 40 };
     const usage = summarizeDiskUsage({
       ImageUsage: totals,
-      ContainerUsage: totals,
+      ContainerUsage: { ...totals, Items: [{ Id: "0123456789abcdef", SizeRw: 9 }, { Id: "ffffffffffffffff" }] },
       VolumeUsage: {
         ...totals,
         Items: [
@@ -21,6 +21,7 @@ describe("summarizeDiskUsage", () => {
     });
     expect(usage.images).toEqual({ count: 3, sizeBytes: 100, reclaimableBytes: 40 });
     expect(usage.volumeSizes).toEqual({ data: 70 });
+    expect(usage.containerSizes).toEqual({ "0123456789ab": 9, ffffffffffff: 0 });
   });
 
   it("works the figures out for an engine that only sends the items", () => {
@@ -32,10 +33,10 @@ describe("summarizeDiskUsage", () => {
         { Containers: 0, Size: 600, SharedSize: -1 },
       ],
       Containers: [
-        { State: "running", SizeRw: 10 },
-        { State: "paused", SizeRw: 5 },
-        { State: "exited", SizeRw: 7 },
-        { State: "created" },
+        { Id: "a", State: "running", SizeRw: 10 },
+        { Id: "b", State: "paused", SizeRw: 5 },
+        { Id: "c", State: "exited", SizeRw: 7 },
+        { Id: "d", State: "created" },
       ],
       Volumes: [
         { Name: "used", UsageData: { Size: 50, RefCount: 1 } },

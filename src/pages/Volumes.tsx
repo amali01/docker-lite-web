@@ -7,12 +7,12 @@ import { destructiveActionLabel } from "@/components/ConfirmDestructiveDialog";
 import { PromptDialog } from "@/components/PromptDialog";
 import { Button } from "@/components/ui/button";
 import { ResourceTable } from "@/components/ResourceTable";
-import { matchesUsage, ReadError, UsageFilter, useInventoryParams, usePage } from "@/components/Inventory";
+import { matchesText, matchesUsage, ReadError, SizesNotice, UsageFilter, useInventoryParams, usePage } from "@/components/Inventory";
 import { Input } from "@/components/ui/input";
 import { useConfirmDestructive } from "@/hooks/use-confirm-destructive";
-import { useDiskUsage } from "@/hooks/use-disk-usage";
+import { outdateDiskUsage, useDiskUsage } from "@/hooks/use-disk-usage";
 import { useTableSelection } from "@/hooks/use-table-selection";
-import { formatBytes } from "@/lib/format-bytes";
+import { formatDiskBytes, formatDiskTotal } from "@/lib/format-bytes";
 import {
   useCreateVolume,
   useRemoveVolume,
@@ -51,21 +51,23 @@ export default function Volumes() {
   const filtered = volumes.filter(
     (item) =>
       matchesUsage(item.inUse, usage) &&
-      Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
+      matchesText(filter, [item.name, item.driver, item.mountpoint, item.created]),
   );
   // The volume list has no sizes; measuring them is slow, so they fill in when they arrive.
   const diskUsage = useDiskUsage();
   const sizes = diskUsage.data?.volumeSizes ?? {};
   const sizeOf = (item: VolumeSummary) =>
-    Object.hasOwn(sizes, item.name) ? formatBytes(sizes[item.name]) : diskUsage.isLoading ? "Measuring…" : item.size;
+    Object.hasOwn(sizes, item.name) ? formatDiskBytes(sizes[item.name]) : diskUsage.isLoading ? "Measuring…" : item.size;
   if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
-  const bytesOf = (item: VolumeSummary) => (Object.hasOwn(sizes, item.name) ? sizes[item.name] : 0);
-  if (params.get("sort") === "size") filtered.sort((a, b) => bytesOf(b) - bytesOf(a));
+  const bytesOf = (item: VolumeSummary) => (Object.hasOwn(sizes, item.name) ? sizes[item.name] : undefined);
+  if (params.get("sort") === "size") filtered.sort((a, b) => (bytesOf(b) ?? 0) - (bytesOf(a) ?? 0));
   const { rows, pager } = usePage(filtered);
   const eligible = rows.filter((item) => !reason(item));
   const selection = useTableSelection(eligible.map(identify));
   const selectedVolumes = eligible.filter((item) => selection.selectedIdSet.has(identify(item)));
-  const locked = !!(volumesQuery.error || progress || removeMutation.isPending);
+  // Rows move when the sizes arrive, which would drop a selection made before that.
+  const sorting = params.get("sort") === "size" && diskUsage.isFetching;
+  const locked = !!(volumesQuery.error || progress || removeMutation.isPending || sorting);
 
   if (volumesQuery.isLoading) {
     return (
@@ -119,7 +121,10 @@ export default function Volumes() {
         noun: "volume",
         ...(project ? { context: project } : {}),
       },
-    ).finally(() => queryClient.invalidateQueries({ queryKey: volumesQueryKey })); // one refetch per batch, not per item
+    ).finally(() => {
+      outdateDiskUsage(queryClient);
+      return queryClient.invalidateQueries({ queryKey: volumesQueryKey }); // one refetch per batch, not per item
+    });
 
   const handleBulkAction = async () => {
     if (selectedVolumes.length === 0) return;
@@ -183,6 +188,7 @@ export default function Volumes() {
           >
             <Trash2 size={16} />
             Delete {selection.selectedCount} selected
+            {diskUsage.data && " · " + formatDiskTotal(selectedVolumes.map(bytesOf))}
           </Button>
         )}
       </div>
@@ -193,6 +199,7 @@ export default function Volumes() {
       {volumesQuery.error && (
         <ReadError resource="volumes" retry={volumesQuery.refetch} updated={volumesQuery.dataUpdatedAt} />
       )}
+      <SizesNotice query={diskUsage} />
       {rows.length ? (
         <ResourceTable
           items={rows}
@@ -210,15 +217,20 @@ export default function Volumes() {
               <td>
                 <details>
                   <summary title={item.name}>{isAnonymous(item) ? item.name.slice(0, 12) + "…" : item.name}</summary>
-                  {isAnonymous(item) && <p className="select-all">{item.name}</p>}
+                  {isAnonymous(item) && (
+                    <>
+                      <p>Anonymous: created for a container without being given a name</p>
+                      <p className="select-all">{item.name}</p>
+                    </>
+                  )}
                   <p>
                     {item.driver} · {sizeOf(item)}
                   </p>
                   <p className="select-all">{item.mountpoint}</p>
                 </details>
                 <small>
-                  {isAnonymous(item) && "Anonymous · "}
                   {reason(item) || "Unused"}
+                  <span className="size-inline"> · {sizeOf(item)}</span> · {item.created}
                 </small>
               </td>
               <td>{item.driver}</td>

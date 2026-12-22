@@ -1,3 +1,4 @@
+import { outdateDiskUsage } from "./use-disk-usage";
 import { useTargetKey } from "./use-target";
 import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 
@@ -30,6 +31,7 @@ export function useInvalidatingMutation<TData, TVars>(
     mutationFn,
     onSuccess: async (data, vars) => {
       onSuccess?.(queryClient, data, vars);
+      outdateDiskUsage(queryClient);
       await queryClient.invalidateQueries({ queryKey });
     },
   });

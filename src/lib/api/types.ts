@@ -247,6 +247,8 @@ export interface DiskUsage {
   buildCache: DiskUsageEntry;
   /** Bytes by volume name; the plain volume list does not report sizes. */
   volumeSizes: Record<string, number>;
+  /** Bytes written by each container, by its short id. */
+  containerSizes: Record<string, number>;
 }
 
 export interface KeyValueInput {
