@@ -82,6 +82,8 @@ const engine = vi.hoisted(() => {
     statsMemory: 1024 * 1024,
     statsFailure: false,
     statsGate: null as Promise<void> | null,
+    /** Replaces the default full (two-sample) stats reply, to act as a daemon that honours one-shot. */
+    statsReply: null as ((id: string, options: { stream?: boolean; "one-shot"?: boolean }) => object | Promise<object>) | null,
     failures: { pull: false, create: false, start: false },
     execFailure: null as Error | null,
     nextId: 0,
@@ -98,6 +100,7 @@ const engine = vi.hoisted(() => {
       this.statsMemory = 1024 * 1024;
       this.statsFailure = false;
       this.statsGate = null;
+      this.statsReply = null;
       this.failures = { pull: false, create: false, start: false };
       this.nextId = 0;
     },
@@ -173,7 +176,7 @@ vi.mock("dockerode", () => {
       throw new Error("exec not stubbed");
     }
 
-    async stats() {
+    async stats(options: { stream?: boolean; "one-shot"?: boolean }) {
       engine.statsCalls.push(this.id);
       const memory = engine.statsMemory;
       if (engine.statsGate) {
@@ -182,6 +185,7 @@ vi.mock("dockerode", () => {
       if (engine.statsFailure) {
         throw new Error("stats unavailable");
       }
+      if (engine.statsReply) return engine.statsReply(this.id, options);
       return {
         cpu_stats: { cpu_usage: { total_usage: 200 }, system_cpu_usage: 2000, online_cpus: 2 },
         precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1000 },
@@ -847,6 +851,190 @@ describe("listContainers stats fan-out (M8)", () => {
     const [afterFailedRefresh] = await backend.listContainers();
 
     expect(afterFailedRefresh.cpuPercent).toBe(first.cpuPercent);
+  });
+
+  describe("on a daemon that honours one-shot", () => {
+    /** One reading per call and container: CPU total goes up by `cpuStep`, the system total by 1000. */
+    function oneShotDaemon(cpuStep = 100) {
+      const reads = new Map<string, number>();
+      const daemon = { cpuStep, sendsEmptyPrevious: true };
+      engine.statsReply = (id, options) => {
+        expect(options).toEqual({ stream: false, "one-shot": true, abortSignal: expect.any(AbortSignal) });
+        const n = (reads.get(id) ?? 0) + 1;
+        reads.set(id, n);
+        return {
+          cpu_stats: { cpu_usage: { total_usage: 5000 + n * daemon.cpuStep }, system_cpu_usage: n * 1000, online_cpus: 2 },
+          ...(daemon.sendsEmptyPrevious ? { precpu_stats: { cpu_usage: { total_usage: 0 } } } : {}),
+          memory_stats: { usage: engine.statsMemory, limit: 4 * 1024 * 1024, stats: { cache: 0 } },
+        };
+      };
+      return daemon;
+    }
+
+    /** The first list waits up to 35 ms for samples, which fake timers have to be told about. */
+    async function coldList(backend: Awaited<ReturnType<typeof createDockerBackend>>) {
+      const pending = backend.listContainers();
+      await vi.advanceTimersByTimeAsync(35);
+      return pending;
+    }
+
+    it("shows memory at once and CPU from two samples one second apart, however many containers run", async () => {
+      vi.useFakeTimers();
+      oneShotDaemon();
+      listedRunningContainers(30);
+      const backend = await createDockerBackend({}, "tcp://test");
+
+      const first = await coldList(backend);
+      expect(first.every((row) => row.memPercent === 25 && row.cpuPercent === null)).toBe(true);
+      expect(engine.statsCalls).toHaveLength(30);
+
+      const duringGap = backend.listContainers(); // a second tab joins the same sweep
+      await vi.advanceTimersByTimeAsync(1_000);
+      await duringGap;
+      const second = await backend.listContainers();
+      expect(second.every((row) => row.cpuPercent === 20)).toBe(true);
+      expect(engine.statsCalls).toHaveLength(60);
+    });
+
+    it("keeps the known CPU figure on screen while a refresh waits for its second sample", async () => {
+      vi.useFakeTimers();
+      const daemon = oneShotDaemon();
+      listedRunningContainers(1);
+      const backend = await createDockerBackend({}, "tcp://test");
+      await coldList(backend);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      daemon.cpuStep = 0; // idle from here on: a real 0 %, not an unknown
+      await backend.listContainers();
+      await vi.advanceTimersByTimeAsync(500);
+      expect((await backend.listContainers())[0].cpuPercent).toBe(20);
+    });
+
+    it("retries on the next poll when the second sample fails", async () => {
+      vi.useFakeTimers();
+      oneShotDaemon();
+      listedRunningContainers(1);
+      const backend = await createDockerBackend({}, "tcp://test");
+      await coldList(backend);
+      engine.statsFailure = true;
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      engine.statsFailure = false;
+      expect((await backend.listContainers())[0]).toMatchObject({ cpuPercent: null, memPercent: 25 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await backend.listContainers())[0].cpuPercent).toBe(20);
+    });
+
+    it("works when the reply leaves the previous sample out altogether", async () => {
+      vi.useFakeTimers();
+      oneShotDaemon().sendsEmptyPrevious = false;
+      listedRunningContainers(1);
+      const backend = await createDockerBackend({}, "tcp://test");
+      expect((await coldList(backend))[0].memPercent).toBe(25);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await backend.listContainers())[0].cpuPercent).toBe(20);
+    });
+
+    it("keeps the known CPU figure after a failed second sample, then picks up the next good one", async () => {
+      vi.useFakeTimers();
+      const daemon = oneShotDaemon();
+      listedRunningContainers(1);
+      const backend = await createDockerBackend({}, "tcp://test");
+      await coldList(backend);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      daemon.cpuStep = 200;
+      await backend.listContainers();
+      engine.statsFailure = true;
+      await vi.advanceTimersByTimeAsync(1_000);
+      engine.statsFailure = false;
+      expect((await backend.listContainers())[0].cpuPercent).toBe(20);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await backend.listContainers();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await backend.listContainers())[0].cpuPercent).toBe(40);
+    });
+
+    /** Makes one container's stats calls hang without ever settling, as dockerode can after an abort. */
+    function hang(hungId: string) {
+      const reply = engine.statsReply;
+      engine.statsReply = (id, options) => (id === hungId ? new Promise(() => {}) : (reply?.(id, options) ?? {}));
+      return () => {
+        engine.statsReply = reply;
+      };
+    }
+
+    it("drops the previous run's CPU figure as soon as the counter reset is seen, even beside a hung container", async () => {
+      vi.useFakeTimers();
+      const daemon = oneShotDaemon();
+      listedRunningContainers(2);
+      const backend = await createDockerBackend({}, "tcp://test");
+      await coldList(backend);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      daemon.cpuStep = -100;
+      hang("container1");
+      expect((await backend.listContainers())[0].cpuPercent).toBe(20);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await backend.listContainers())[0]).toMatchObject({ cpuPercent: null, memPercent: 25 });
+    });
+
+    it("gives the others CPU on time beside a hung container, and gives up on it so later sweeps run", async () => {
+      const giveUp = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(giveUp.signal);
+      try {
+        vi.useFakeTimers();
+        oneShotDaemon();
+        const recover = hang("container0");
+        listedRunningContainers(2);
+        const backend = await createDockerBackend({}, "tcp://test");
+        await coldList(backend);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect((await coldList(backend)).map((row) => row.cpuPercent)).toEqual([null, 20]);
+
+        giveUp.abort(new Error("timed out"));
+        await vi.advanceTimersByTimeAsync(1);
+        expect(timeout).toHaveBeenCalledWith(10_000);
+        timeout.mockRestore();
+        recover();
+        await backend.listContainers();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect((await backend.listContainers()).map((row) => row.cpuPercent)).toEqual([20, 20]);
+      } finally {
+        timeout.mockRestore();
+      }
+    });
+
+    it("asks for at most eight samples at once", async () => {
+      vi.useFakeTimers();
+      oneShotDaemon();
+      const reply = engine.statsReply;
+      let active = 0;
+      let peak = 0;
+      engine.statsReply = async (id, options) => {
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return reply?.(id, options) ?? {};
+      };
+      listedRunningContainers(30);
+      const backend = await createDockerBackend({}, "tcp://test");
+      await coldList(backend);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(engine.statsCalls).toHaveLength(60);
+      expect(peak).toBe(8);
+    });
+
+    it("reports CPU as unknown when the container restarted between the samples", async () => {
+      vi.useFakeTimers();
+      oneShotDaemon(-100); // a restart resets the counter
+      listedRunningContainers(1);
+      const backend = await createDockerBackend({}, "tcp://test");
+      await coldList(backend);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await backend.listContainers())[0].cpuPercent).toBeNull();
+    });
   });
 
   it("collapses concurrent callers (two browser tabs) into one fan-out", async () => {

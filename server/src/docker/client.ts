@@ -742,67 +742,104 @@ export function createMockBackend(
 
 type ContainerStatsRow = {
   sampledAt: string;
-  cpuPercent: number;
+  /** Null until a second sample exists: CPU % is a difference between two. */
+  cpuPercent: number | null;
   memUsage: string | null;
   memPercent: number | null;
   netIO: string | null;
 };
 
+const CPU_SAMPLE_GAP_MS = 1_000;
+/** A hung container must not block later sweeps. */
+const STATS_CALL_TIMEOUT_MS = 10_000;
+
+function toStatsRow(stats: DockerStatsSnapshot, previous?: Partial<DockerStatsSnapshot["precpu_stats"]>): ContainerStatsRow {
+  let cpuPercent: number | null = null;
+  const cpuDelta = stats.cpu_stats.cpu_usage.total_usage - (previous?.cpu_usage?.total_usage ?? NaN);
+  const systemDelta = stats.cpu_stats.system_cpu_usage - (previous?.system_cpu_usage || NaN);
+  // A one-shot reply has no previous system total, and a restart between samples resets the counter: both mean unknown.
+  if (systemDelta > 0 && cpuDelta >= 0) {
+    const numCpus = stats.cpu_stats.online_cpus || stats.cpu_stats.cpu_usage.percpu_usage?.length || 1;
+    cpuPercent = (cpuDelta / systemDelta) * numCpus * 100.0;
+  }
+
+  const usage = stats.memory_stats.usage || 0;
+  const cache = stats.memory_stats.stats?.cache || stats.memory_stats.stats?.inactive_file || 0;
+  const realUsage = Math.max(0, usage - cache);
+  const limit = stats.memory_stats.limit || 0;
+  const memUsage: string | null = limit ? `${formatBytes(realUsage)} / ${formatBytes(limit)}` : formatBytes(realUsage);
+
+  let memPercent: number | null = null;
+  if (limit > 0) {
+    memPercent = (realUsage / limit) * 100.0;
+  }
+
+  let netIO: string | null = null;
+  if (stats.networks) {
+    let totalRx = 0;
+    let totalTx = 0;
+    for (const [, networkData] of Object.entries(stats.networks) as Array<[string, DockerNetworkStats]>) {
+      totalRx += networkData.rx_bytes || 0;
+      totalTx += networkData.tx_bytes || 0;
+    }
+    const rxMB = totalRx / (1024 * 1024);
+    const txMB = totalTx / (1024 * 1024);
+    netIO = `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
+  }
+
+  return { cpuPercent, memUsage, memPercent, netIO, sampledAt: new Date().toISOString() };
+}
+
+/**
+ * Two quick samples per container, one second apart. The daemon's own two-sample call holds a slot for 1-2 s, so
+ * eight at a time needed ~8 s for 30 containers; here only the requests take a slot, never the wait between them.
+ */
 async function getStatsMap(
   runningContainers: Array<{ Id: string }>,
   docker: Pick<Docker, "getContainer">,
-  publish: (id: string, row: ContainerStatsRow) => void,
+  publish: (id: string, row: ContainerStatsRow, complete: boolean) => void,
 ) {
   const statsMap = new Map<string, ContainerStatsRow>();
-  const queue = runningContainers.values();
-  async function sampleNext() {
-    for (const container of queue) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+
+  async function sample(id: string) {
+    if (active < 8) active++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      const abortSignal = AbortSignal.timeout(STATS_CALL_TIMEOUT_MS);
+      // Aborting frees the socket, but dockerode can leave its promise pending, so the deadline is raced as well.
+      const expired = new Promise<never>((_resolve, reject) => {
+        abortSignal.addEventListener("abort", () => reject(abortSignal.reason), { once: true });
+      });
+      // A named object: dockerode honours abortSignal here, but its types leave it out of the literal.
+      const options = { stream: false as const, "one-shot": true, abortSignal };
+      return (await Promise.race([docker.getContainer(id).stats(options), expired])) as DockerStatsSnapshot;
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  }
+
+  await Promise.all(
+    runningContainers.map(async ({ Id: id }) => {
       try {
-        const stats = (await docker.getContainer(container.Id).stats({ stream: false })) as DockerStatsSnapshot;
-
-        let cpuPercent = 0;
-        const cpuDelta = stats.cpu_stats.cpu_usage.total_usage - stats.precpu_stats.cpu_usage.total_usage;
-        const systemDelta = stats.cpu_stats.system_cpu_usage - stats.precpu_stats.system_cpu_usage;
-        if (systemDelta > 0 && cpuDelta > 0) {
-          const numCpus = stats.cpu_stats.online_cpus || stats.cpu_stats.cpu_usage.percpu_usage?.length || 1;
-          cpuPercent = (cpuDelta / systemDelta) * numCpus * 100.0;
+        const first = await sample(id);
+        let row = toStatsRow(first, first.precpu_stats);
+        // Engines before API 1.41 ignore one-shot and send both samples at once.
+        if (row.cpuPercent === null) {
+          publish(id, row, false);
+          await new Promise<void>((resolve) => setTimeout(resolve, CPU_SAMPLE_GAP_MS));
+          row = toStatsRow(await sample(id), first.cpu_stats);
         }
-
-        const usage = stats.memory_stats.usage || 0;
-        const cache = stats.memory_stats.stats?.cache || stats.memory_stats.stats?.inactive_file || 0;
-        const realUsage = Math.max(0, usage - cache);
-        const limit = stats.memory_stats.limit || 0;
-        const memUsage: string | null = limit
-          ? `${formatBytes(realUsage)} / ${formatBytes(limit)}`
-          : formatBytes(realUsage);
-
-        let memPercent: number | null = null;
-        if (limit > 0) {
-          memPercent = (realUsage / limit) * 100.0;
-        }
-
-        let netIO: string | null = null;
-        if (stats.networks) {
-          let totalRx = 0;
-          let totalTx = 0;
-          for (const [, networkData] of Object.entries(stats.networks) as Array<[string, DockerNetworkStats]>) {
-            totalRx += networkData.rx_bytes || 0;
-            totalTx += networkData.tx_bytes || 0;
-          }
-          const rxMB = totalRx / (1024 * 1024);
-          const txMB = totalTx / (1024 * 1024);
-          netIO = `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
-        }
-
-        const row = { cpuPercent, memUsage, memPercent, netIO, sampledAt: new Date().toISOString() };
-        statsMap.set(container.Id, row);
-        publish(container.Id, row);
+        statsMap.set(id, row);
+        publish(id, row, true);
       } catch {
         // ignore errors for dead containers
       }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(8, runningContainers.length) }, sampleNext));
+    }),
+  );
   return statsMap;
 }
 
@@ -1068,8 +1105,11 @@ export async function createDockerBackend(
 
   function refreshStatsMap(runningContainers: Array<{ Id: string }>) {
     const epoch = sampleEpoch;
-    inFlightStats ??= getStatsMap(runningContainers, docker, (id, row) => {
-      if (epoch === sampleEpoch) cachedStats.set(id, row);
+    inFlightStats ??= getStatsMap(runningContainers, docker, (id, row, complete) => {
+      // A row still waiting for its second sample never blanks a known CPU figure; a complete one may, after a restart.
+      if (epoch === sampleEpoch && (complete || cachedStats.get(id)?.cpuPercent == null)) {
+        cachedStats.set(id, row);
+      }
     })
       .then((stats) => {
         if (epoch !== sampleEpoch) return cachedStats;
@@ -1094,11 +1134,11 @@ export async function createDockerBackend(
       await Promise.race([refreshStatsMap(runningContainers), new Promise<void>((resolve) => setTimeout(resolve, 35))]);
       return cachedStats;
     }
-    // A container that started since the last fan-out gets an early refresh.
+    // A container that started since the last fan-out, or whose second sample failed, gets an early refresh.
     // shortcut: one that starts while a fan-out is in flight waits one more poll (~10 s) for numbers, and one
     // whose stats call keeps failing re-triggers a background fan-out each poll; refresh-on-completion would fix
     // the first but loop on the second.
-    const missing = runningContainers.some((container) => !cachedStats.has(container.Id));
+    const missing = runningContainers.some((container) => cachedStats.get(container.Id)?.cpuPercent == null);
     if ((missing || Date.now() - cachedStatsAt >= STATS_CACHE_TTL_MS) && !inFlightStats) {
       refreshStatsMap(runningContainers).catch((error: unknown) => {
         console.error("Background container stats refresh failed; keeping previous values:", error);
