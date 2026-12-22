@@ -174,7 +174,7 @@ expose them deliberately; see the comments at the top of `docker-compose.yml`.
 
 - Engine and system information
 - Containers: list, run, start, stop, restart, remove, streaming logs, interactive shell
-- Compose projects: grouped view with start, stop, and remove, in dependency order
+- Compose projects: grouped view with start, stop, and remove, in dependency order; start waits for health checks
 - Images: list, pull, remove, and find the unused ones
 - Volumes: list with sizes, create, remove, and find the unused ones
 - Networks: list, create, remove

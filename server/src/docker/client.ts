@@ -1092,6 +1092,42 @@ export function planComposeStop<T extends { Labels?: Record<string, string> }>(c
   return waves;
 }
 
+const READY_TIMEOUT_MS = 120_000;
+const READY_POLL_MS = 500;
+
+type ComposeCondition = "service_started" | "service_healthy" | "service_completed_successfully" | (string & {});
+
+/** What a container waits for before it starts, from its Compose labels. */
+function composeDependencies(container: Docker.ContainerInfo): Array<{ service: string; condition: ComposeCondition }> {
+  return (container.Labels["com.docker.compose.depends_on"] ?? "").split(",").flatMap((entry) => {
+    const [service, condition = "service_started"] = entry.trim().split(":");
+    return service ? [{ service, condition }] : [];
+  });
+}
+
+/** Waits until a started container is healthy, or has finished without an error; fails once that cannot happen. */
+async function waitUntilReady(docker: Docker, id: string, service: string, condition: ComposeCondition) {
+  if (condition !== "service_healthy" && condition !== "service_completed_successfully") return;
+  const failed = (reason: string) =>
+    new BackendError(409, "dependency_failed", `${service} ${reason}, so what depends on it was not started.`);
+
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  for (;;) {
+    const { State: state } = await docker.getContainer(id).inspect({ abortSignal: AbortSignal.timeout(10_000) });
+    if (condition === "service_healthy") {
+      if (!state.Running) throw failed("stopped");
+      // No health check to wait for: running is all there is to know.
+      if (!state.Health || state.Health.Status === "healthy") return;
+      if (state.Health.Status === "unhealthy") throw failed("is unhealthy");
+    } else if (state.Status === "exited") {
+      if (state.ExitCode === 0) return;
+      throw failed(`failed with exit code ${state.ExitCode}`);
+    }
+    if (Date.now() >= deadline) throw failed("was not ready within two minutes");
+    await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
+  }
+}
+
 export async function createDockerBackend(
   dockerOptions: DockerConnectionOptions,
   endpoint: string,
@@ -1399,14 +1435,47 @@ export async function createDockerBackend(
       }
     };
 
+    const stopWaves = planComposeStop(projectContainers);
+    const failures: unknown[] = [];
+    const note = (error: unknown) => void failures.push(error);
+
+    if (action === "start" && stopWaves) {
+      // Backwards, so everything comes after what it depends on. Each container waits only for its own dependencies:
+      // a broken database holds back the services that need it, not the rest of the stack.
+      const started = new Map<string, Promise<unknown>>();
+      // Asked once per container and condition, however many others wait for it.
+      const readiness = new Map<string, Promise<void>>();
+      const ready = (id: string, service: string, condition: ComposeCondition) => {
+        const key = id + condition;
+        const known = readiness.get(key) ?? waitUntilReady(docker, id, service, condition);
+        readiness.set(key, known);
+        return known;
+      };
+      const start = async (container: Docker.ContainerInfo) => {
+        await Promise.all(
+          composeDependencies(container).map(async ({ service, condition }) => {
+            await started.get(service);
+            const members = projectContainers.filter((c) => c.Labels["com.docker.compose.service"] === service);
+            await Promise.all(members.map((member) => ready(member.Id, service, condition)));
+          }),
+        );
+        await act(container.Id);
+      };
+      await forEachBounded(stopWaves.toReversed().flat(), (container) => {
+        const service = container.Labels["com.docker.compose.service"];
+        const starting = start(container);
+        started.set(service, Promise.all([started.get(service), starting]));
+        // Dependents see the same failure through `started`; only a failure nobody waits for would go unhandled.
+        started.get(service)?.catch(() => {});
+        return starting.catch(note);
+      });
+      if (failures.length > 0) throw failures[0];
+      return;
+    }
+
     // Each stop can take its full grace period, so independent services share the wait.
-    // Starting is the same plan backwards: what others depend on comes first.
-    const stopWaves = action === "remove" ? null : planComposeStop(projectContainers);
-    const waves =
-      (action === "start" ? stopWaves?.toReversed() : stopWaves) ?? projectContainers.map((container) => [container]);
-    for (const wave of waves) {
-      const failures: unknown[] = [];
-      await forEachBounded(wave, (c) => act(c.Id).catch((error: unknown) => void failures.push(error)));
+    for (const wave of stopWaves ?? projectContainers.map((container) => [container])) {
+      await forEachBounded(wave, (c) => act(c.Id).catch(note));
       if (failures.length > 0) throw failures[0];
     }
   }

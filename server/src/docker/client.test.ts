@@ -23,7 +23,7 @@ const engine = vi.hoisted(() => {
     Id: string;
     Name: string;
     Created: string;
-    State: { Status: string; Running: boolean; StartedAt: string };
+    State: { Status: string; Running: boolean; StartedAt: string; ExitCode?: number; Health?: { Status: string } };
     Config: {
       Image: string;
       Hostname: string;
@@ -88,6 +88,7 @@ const engine = vi.hoisted(() => {
     /** Replaces the default full (two-sample) stats reply, to act as a daemon that honours one-shot. */
     statsReply: null as ((id: string, options: { stream?: boolean; "one-shot"?: boolean }) => object | Promise<object>) | null,
     stopHook: null as ((id: string) => Promise<void>) | null,
+    startHook: null as ((info: FakeInspect) => void | Promise<void>) | null,
     failures: { pull: false, create: false, start: false },
     execFailure: null as Error | null,
     nextId: 0,
@@ -108,6 +109,7 @@ const engine = vi.hoisted(() => {
       this.statsGate = null;
       this.statsReply = null;
       this.stopHook = null;
+      this.startHook = null;
       this.failures = { pull: false, create: false, start: false };
       this.nextId = 0;
     },
@@ -155,6 +157,7 @@ vi.mock("dockerode", () => {
       }
 
       info.State = { Status: "running", Running: true, StartedAt: new Date().toISOString() };
+      await engine.startHook?.(info);
     }
 
     async restart() {
@@ -557,6 +560,55 @@ describe("stopping a compose stack", () => {
     const backend = await createDockerBackend({}, "tcp://test");
     await backend.startComposeProject("shop");
     expect(engine.calls).toEqual(["start:/db", "start:/web"]);
+  });
+
+  it("waits for a dependency to be healthy, or finished, before starting what needs it", async () => {
+    vi.useFakeTimers();
+    runningStack(
+      member("web", "migrate:service_completed_successfully:false"),
+      member("migrate", "db:service_healthy:false"),
+      member("db", ""),
+    );
+    const state = (name: string) => engine.containers.get(name)?.State;
+    engine.startHook = (info) => {
+      if (info.Name === "/db") info.State.Health = { Status: "starting" };
+    };
+    const backend = await createDockerBackend({}, "tcp://test");
+    const started = backend.startComposeProject("shop");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(engine.calls).toEqual(["start:/db"]);
+
+    Object.assign(state("db") ?? {}, { Health: { Status: "healthy" } });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(engine.calls).toEqual(["start:/db", "start:/migrate"]);
+
+    Object.assign(state("migrate") ?? {}, { Status: "exited", Running: false, ExitCode: 0 });
+    await vi.advanceTimersByTimeAsync(500);
+    await started;
+    expect(engine.calls).toEqual(["start:/db", "start:/migrate", "start:/web"]);
+  });
+
+  it("says which dependency failed, and still starts what does not need it", async () => {
+    runningStack(
+      member("page", "web:service_started:false"),
+      member("web", "db:service_healthy:false"),
+      member("worker", "cache:service_started:false"),
+      member("db", ""),
+      member("cache", ""),
+    );
+    engine.startHook = (info) => {
+      if (info.Name === "/db") info.State.Health = { Status: "unhealthy" };
+    };
+    const backend = await createDockerBackend({}, "tcp://test");
+    await expect(backend.startComposeProject("shop")).rejects.toThrow("db is unhealthy, so what depends on it was not started.");
+    expect(engine.calls).toEqual(["start:/db", "start:/cache", "start:/worker"]);
+  });
+
+  it("removes dependents before what they depend on", async () => {
+    runningStack(member("db", ""), member("web", "db:service_started:false"));
+    const backend = await createDockerBackend({}, "tcp://test");
+    await backend.removeComposeProject("shop");
+    expect(engine.calls).toEqual(["remove:/web", "remove:/db"]);
   });
 
   it("goes on to the next wave when a container had already stopped", async () => {
