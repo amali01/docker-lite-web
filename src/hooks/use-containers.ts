@@ -102,9 +102,9 @@ export function useContainerStats(containerId?: string, refetchInterval?: number
   });
 }
 
-/** One poll per open Stats tab. The list already costs the daemon a stats call
- * per running container every 10s (CODE-AUDIT M8), so this stays slower than a
- * live `docker stats` and only runs while somebody is looking at the tab. */
+/** One poll per open Stats tab. The list usually costs the daemon two stats
+ * calls per running container every 10s, so this stays slower than a live
+ * `docker stats` and only runs while somebody is looking at the tab. */
 export const STATS_POLL_INTERVAL_MS = 5000;
 /** 2 minutes of history at the poll interval, and about as many bars as the
  * chart can show without turning into a smear. */

@@ -50,7 +50,7 @@ describe("useLiveUpdates", () => {
     vi.restoreAllMocks();
   });
 
-  /** Disk usage is only marked out of date (refetchType "none"), never measured again by an event. */
+  /** Disk usage is only marked out of date (refetchType "none"), not measured again right away. */
   function note(filters?: InvalidateQueryFilters) {
     if (filters?.refetchType === "none") outdated++;
     else invalidated.push(String(filters?.queryKey?.[0]));

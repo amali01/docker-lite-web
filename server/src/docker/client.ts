@@ -1274,7 +1274,7 @@ export async function createDockerBackend(
       return cachedStats;
     }
     // A container that started since the last fan-out, or whose second sample failed, gets an early refresh.
-    // shortcut: one that starts while a fan-out is in flight waits one more poll (~10 s) for numbers, and one
+    // shortcut: one that starts while a fan-out is in flight waits one more poll for numbers, and one
     // whose stats call keeps failing re-triggers a background fan-out each poll; refresh-on-completion would fix
     // the first but loop on the second.
     const missing = runningContainers.some((container) => cachedStats.get(container.Id)?.cpuPercent == null);

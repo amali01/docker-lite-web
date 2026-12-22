@@ -58,7 +58,7 @@ const CONNECTION_TEST_TIMEOUT_MS = 5_000;
 
 /**
  * Single client-facing message for every failure that depends on the remote
- * side. `POST /api/engine/targets/test` aims connections at operator-supplied
+ * side, apart from the codes below. `POST /api/engine/targets/test` aims connections at operator-supplied
  * host:port pairs, so distinguishable outcomes (refused vs. filtered vs. TLS
  * error) would turn it into an internal port scanner. The real reason is logged
  * server-side instead.

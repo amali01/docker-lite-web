@@ -235,7 +235,7 @@ export type ResourceKind = "containers" | "images" | "volumes" | "networks";
 export interface DiskUsageEntry {
   count: number;
   sizeBytes: number;
-  /** What removing everything unused of this kind would free. */
+  /** Estimate of what removing everything unused of this kind would free; layers unused images share may add to it. */
   reclaimableBytes: number;
 }
 
