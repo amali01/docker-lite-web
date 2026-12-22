@@ -34,7 +34,9 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
   // Polling lives with this component: mounted only while the Stats tab is the
   // selected tab, so leaving the tab stops the calls.
   const [failure, setFailure] = useState(false);
-  const history = useContainerStatsHistory(summary.id, summary.startedAt, setFailure);
+  // Only a live container has readings; for a stopped one the engine would answer zeros.
+  const live = summary.status !== "stopped";
+  const history = useContainerStatsHistory(live ? summary.id : undefined, summary.startedAt, setFailure);
   const samples = history.length > 0 ? history : stats;
   const latest = samples.at(-1) ?? null;
   const peakCpuPercent = Math.max(...samples.map((sample) => sample.cpuPercent), 0);
@@ -59,8 +61,8 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
           percent={summary.memPercent}
           tone="warning"
         />
-        <ContainerStatsMiniChart label="Network I/O" value={summary.netIO ?? "—"} />
-        <ContainerStatsMiniChart label="Block I/O" value={summary.blockIO ?? "—"} />
+        <ContainerStatsMiniChart label="Network I/O" value={latest?.netIO ?? summary.netIO ?? "—"} />
+        <ContainerStatsMiniChart label="Block I/O" value={latest?.blockIO ?? summary.blockIO ?? "—"} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
@@ -92,7 +94,9 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
             </dl>
           ) : (
             <p className="font-mono text-sm text-muted-foreground">
-              No live sample is available for this container yet.
+              {live
+                ? "No live sample is available for this container yet."
+                : "This container is stopped. Start it to see live readings."}
             </p>
           )}
         </section>
@@ -136,8 +140,14 @@ export function ContainerStatsTab({ summary, stats }: ContainerStatsTabProps) {
             </div>
           ) : (
             <p className="font-mono text-sm text-muted-foreground">
-              Collecting history — {samples.length === 0 ? "no samples" : "one sample"} so far. DockLite takes another
-              every {POLL_SECONDS}s while this tab is open.
+              {live ? (
+                <>
+                  Collecting history — {samples.length === 0 ? "no samples" : "one sample"} so far. DockLite takes
+                  another every {POLL_SECONDS}s while this tab is open.
+                </>
+              ) : (
+                "Nothing to record while the container is stopped."
+              )}
             </p>
           )}
         </section>

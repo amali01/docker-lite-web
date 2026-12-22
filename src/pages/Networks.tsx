@@ -199,7 +199,7 @@ export default function Networks() {
                     {item.subnet} · {item.gateway}
                   </p>
                 </details>
-                {reason(item) && <small>default</small>} <small>{item.containers} attached</small>
+                {reason(item) && <small>default</small>} <small>{item.containers == null ? "Usage unknown" : item.containers + " attached"}</small>
               </td>
               <td>{item.driver}</td>
               <td>{item.scope}</td>

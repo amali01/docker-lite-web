@@ -182,6 +182,8 @@ export interface ContainerStatsSample {
   cpuPercent: number;
   memoryUsageBytes: number;
   memoryLimitBytes: number | null;
+  netIO?: string | null;
+  blockIO?: string | null;
   /** The `startedAt` of the run this sample was taken from, so a sample from before a restart can be told apart. */
   startedAt?: string;
 }
@@ -201,7 +203,10 @@ export interface ImageSummary {
   tags?: string[];
   tag: string;
   size: string;
+  sizeBytes?: number;
   created: string;
+  /** Whether any container, running or stopped, was made from it; null when that could not be checked. */
+  inUse?: boolean | null;
 }
 
 export interface VolumeSummary {
@@ -220,7 +225,8 @@ export interface NetworkSummary {
   scope: string;
   subnet: string;
   gateway: string;
-  containers: number;
+  /** Containers attached, running or stopped; null when that could not be checked. */
+  containers: number | null;
 }
 
 export interface KeyValueInput {

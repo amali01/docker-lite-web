@@ -209,14 +209,14 @@ export const mockContainerDetails: Record<string, ContainerDetails> = {
 };
 
 export const mockImages: ImageSummary[] = [
-  { id: "sha256:a1b2c3", repository: "nginx", tag: "alpine", size: "42.5 MB", created: "2026-03-20" },
-  { id: "sha256:b2c3d4", repository: "postgres", tag: "16", size: "412 MB", created: "2026-03-15" },
-  { id: "sha256:c3d4e5", repository: "redis", tag: "7-alpine", size: "32.1 MB", created: "2026-03-18" },
-  { id: "sha256:d4e5f6", repository: "node", tag: "20-slim", size: "245 MB", created: "2026-03-22" },
-  { id: "sha256:e5f6g7", repository: "python", tag: "3.12-slim", size: "155 MB", created: "2026-03-19" },
-  { id: "sha256:f6g7h8", repository: "grafana/grafana", tag: "latest", size: "380 MB", created: "2026-03-25" },
-  { id: "sha256:g7h8i9", repository: "ubuntu", tag: "24.04", size: "78 MB", created: "2026-03-10" },
-  { id: "sha256:h8i9j0", repository: "alpine", tag: "3.19", size: "7.8 MB", created: "2026-03-12" },
+  { id: "sha256:a1b2c3", repository: "nginx", tag: "alpine", size: "42.5 MB", sizeBytes: 44564480, created: "2026-03-20", inUse: true },
+  { id: "sha256:b2c3d4", repository: "postgres", tag: "16", size: "412 MB", sizeBytes: 432013312, created: "2026-03-15", inUse: true },
+  { id: "sha256:c3d4e5", repository: "redis", tag: "7-alpine", size: "32.1 MB", sizeBytes: 33659289, created: "2026-03-18", inUse: true },
+  { id: "sha256:d4e5f6", repository: "node", tag: "20-slim", size: "245 MB", sizeBytes: 256901120, created: "2026-03-22", inUse: true },
+  { id: "sha256:e5f6g7", repository: "python", tag: "3.12-slim", size: "155 MB", sizeBytes: 162529280, created: "2026-03-19", inUse: true },
+  { id: "sha256:f6g7h8", repository: "grafana/grafana", tag: "latest", size: "380 MB", sizeBytes: 398458880, created: "2026-03-25", inUse: true },
+  { id: "sha256:g7h8i9", repository: "ubuntu", tag: "24.04", size: "78 MB", sizeBytes: 81788928, created: "2026-03-10", inUse: false },
+  { id: "sha256:h8i9j0", repository: "alpine", tag: "3.19", size: "7.8 MB", sizeBytes: 8178892, created: "2026-03-12", inUse: false },
 ];
 
 export const mockVolumes: VolumeSummary[] = [

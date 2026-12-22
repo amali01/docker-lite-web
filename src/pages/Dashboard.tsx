@@ -35,7 +35,10 @@ export default function Dashboard() {
       label: "Networks",
       query: networks,
       icon: Network,
-      description: networks.data ? networks.data.filter((n) => n.containers > 0).length + " active" : "Docker networks",
+      description:
+        networks.data?.every((n) => n.containers !== null)
+          ? networks.data.filter((n) => n.containers).length + " in use"
+          : "Docker networks",
     },
   ];
   return (

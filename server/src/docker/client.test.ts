@@ -77,6 +77,8 @@ const engine = vi.hoisted(() => {
     listed: [] as ListedContainer[],
     images: new Map<string, { Id: string; RepoTags: string[]; Size: number; Created: string }>(),
     volumes: [] as Array<Record<string, unknown>>,
+    networks: [] as Array<{ Id: string; Name: string }>,
+    listFails: false,
     createdOptions: [] as Array<Record<string, unknown>>,
     calls: [] as string[],
     statsCalls: [] as string[],
@@ -96,6 +98,8 @@ const engine = vi.hoisted(() => {
       this.listed = [];
       this.images.clear();
       this.volumes = [];
+      this.networks = [];
+      this.listFails = false;
       this.createdOptions = [];
       this.calls = [];
       this.statsCalls = [];
@@ -285,7 +289,12 @@ vi.mock("dockerode", () => {
     }
 
     async listContainers() {
+      if (engine.listFails) throw new Error("containers unavailable");
       return structuredClone(engine.listed);
+    }
+
+    async listNetworks() {
+      return structuredClone(engine.networks);
     }
 
     async listImages() {
@@ -1421,6 +1430,40 @@ describe("container log text", () => {
     const { stream, lines } = await follow(true);
     stream.end("t first\nt last words");
     await vi.waitFor(() => expect(lines).toEqual(["first", "last words"]));
+  });
+});
+
+describe("what is in use", () => {
+  const container = (fields: object) =>
+    engine.listed.push({ Id: "c1", Names: ["/c1"], Image: "x", Labels: {}, State: "exited", Status: "", Ports: [], Created: 1, ...fields });
+
+  it("counts a network's containers, stopped ones included, which /networks itself leaves out", async () => {
+    engine.networks = [{ Id: "n1", Name: "shop_default" }, { Id: "n2", Name: "idle" }, { Id: "n3", Name: "new" }];
+    container({ NetworkSettings: { Networks: { shop_default: { NetworkID: "n1" }, new: { NetworkID: "" } } } });
+    const backend = await createDockerBackend({}, "tcp://test");
+    expect((await backend.listNetworks()).map((network) => network.containers)).toEqual([1, 0, 1]);
+  });
+
+  it("marks used images and names one that was pulled by digest", async () => {
+    engine.images.set("a", { Id: "sha256:a", RepoTags: ["web:1"], Size: 1, Created: "1" });
+    engine.images.set("b", Object.assign({ Id: "sha256:b", RepoTags: [], Size: 1, Created: "1" }, { RepoDigests: ["ghcr.io/x/y@sha256:1"] }));
+    container({ ImageID: "sha256:b" });
+    const backend = await createDockerBackend({}, "tcp://test");
+    expect(await backend.listImages()).toMatchObject([
+      { repository: "web", tag: "1", inUse: false },
+      { repository: "ghcr.io/x/y", tag: "<none>", inUse: true },
+    ]);
+  });
+
+  it("still lists both, with usage unknown, when the containers cannot be read", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    engine.networks = [{ Id: "n1", Name: "shop_default" }];
+    engine.images.set("a", { Id: "sha256:a", RepoTags: ["web:1"], Size: 1, Created: "1" });
+    engine.listFails = true;
+    const backend = await createDockerBackend({}, "tcp://test");
+    expect((await backend.listNetworks())[0].containers).toBeNull();
+    expect((await backend.listImages())[0].inUse).toBeNull();
+    errors.mockRestore();
   });
 });
 

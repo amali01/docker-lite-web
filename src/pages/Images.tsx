@@ -231,6 +231,7 @@ export default function Images() {
                     </p>
                   ))}
                 </details>
+                <small>{item.inUse == null ? "Usage unknown" : item.inUse ? "In use" : "Unused"}</small>
               </td>
               <td>
                 <span className="truncate block">{item.id}</span>

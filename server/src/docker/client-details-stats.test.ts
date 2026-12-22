@@ -194,13 +194,14 @@ describe("first container details view", () => {
     expect(statsSample?.startedAt).toBe("2024-01-01T00:00:00Z");
   });
 
-  it("asks a stopped container for one direct sample, as before", async () => {
+  it("shows no readings for a stopped container, and does not ask for any", async () => {
     daemon.running = false;
     const backend = await createDockerBackend({}, "tcp://test");
 
     const details = await backend.getContainerDetails("c1");
 
-    expect(daemon.calls).toEqual(["full"]);
-    expect(details.summary.cpuPercent).toBe(20);
+    expect(daemon.calls).toEqual([]);
+    expect(details.summary).toMatchObject({ status: "stopped", cpuPercent: null, memUsage: null, blockIO: null });
+    expect(details.stats).toEqual([]);
   });
 });
