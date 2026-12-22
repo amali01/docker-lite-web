@@ -224,9 +224,11 @@ ensure_running() {
     nohup "\$NODE_BIN" "\$APP_DIR/server.cjs" >> "\$DATA_DIR/docklite.log" 2>&1 9>&- &
     echo \$! > "\$PID_FILE" || { echo "cannot write pidfile" >&2; exit 1; }
 
-    for _ in \$(seq 1 40); do
+    # A deadline, not a count: each check may itself take up to 2 s.
+    deadline=\$((SECONDS + 20))
+    while [ "\$SECONDS" -lt "\$deadline" ]; do
       curl -fsm 2 "\$URL/api/health" > /dev/null 2>&1 && exit 0
-      sleep 0.5
+      sleep 0.1
     done
     echo "DockLite failed to start; see \$DATA_DIR/docklite.log" >&2
     exit 1
