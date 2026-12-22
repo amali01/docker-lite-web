@@ -238,7 +238,8 @@ printf '    ok: no build path or key material in bundle\n'
 # --- 5. tarball --------------------------------------------------------------
 log "Creating tarball"
 TARBALL="$OUT_DIR/docklite-portable-$ARCH.tar.gz"
-tar -czf "$TARBALL" -C "$OUT_DIR" "$BUNDLE_NAME"
+# Owned by root in the archive, so it does not carry the build user's name.
+tar --owner=0 --group=0 --numeric-owner -czf "$TARBALL" -C "$OUT_DIR" "$BUNDLE_NAME"
 log "Done: $TARBALL"
 du -h "$TARBALL" | cut -f1 | xargs printf '    size: %s\n'
 printf '    copy it to the other laptop, extract, and run ./install-portable.sh\n'
