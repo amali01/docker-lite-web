@@ -102,8 +102,7 @@ The task is not done until it is green.
 A green test suite tells you nothing about whether the screen looks right.
 
 - Every completed UI/UX change is verified by driving the real app in a browser
-  against `pnpm dev:mock` with the `playwright-cli` skill (PinchTab as fallback;
-  its shared tab can sit hidden and return stale screenshots). Screenshot every
+  against `pnpm dev:mock` with the `playwright-cli` skill. Screenshot every
   screen you touched and look at each screenshot before saying it's done.
 - Check dark mode, long names (containers/images with long tags), empty states,
   and loading states. Look for clipped text and overlapping views.
