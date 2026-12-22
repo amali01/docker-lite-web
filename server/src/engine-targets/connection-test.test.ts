@@ -1,3 +1,4 @@
+import { Agent } from "node:https";
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -186,6 +187,7 @@ describe("testTcpTlsConnection", () => {
 
     const [options] = createDockerClient.mock.calls[0];
     expect(options.agent?.options?.servername).toBe("prod.example.internal");
+    expect(options.agent?.options).toMatchObject({ keepAlive: true, timeout: 30_000 });
     expect(options.headers).toBeUndefined();
   });
 
@@ -209,6 +211,28 @@ describe("testTcpTlsConnection", () => {
     expect(result.code).toBe("connection_timeout");
     expect(result.health.status).toBe("unhealthy");
     expect(logFailure).toHaveBeenCalledWith(expect.stringContaining("connection_timeout"));
+  });
+
+  it("closes the probe's connection pool, whether or not the engine answered", async () => {
+    for (const info of [vi.fn(async () => ({})), vi.fn(async () => Promise.reject(new Error("refused")))]) {
+      let destroyed: ReturnType<typeof vi.fn> | undefined;
+      await testTcpTlsConnection(
+        {
+          kind: "tcpTls",
+          connection: { host: "10.0.0.4", port: 2376 },
+          tls: { tlsMode: "serverOnly", serverName: "prod.example.internal", caPath: "/tmp/ca.pem", certPath: null, keyPath: null },
+        },
+        {
+          readFile: vi.fn(async () => Buffer.from("contents")),
+          createDockerClient: vi.fn((options: object | undefined) => {
+            if (options && "agent" in options && options.agent instanceof Agent) destroyed = vi.spyOn(options.agent, "destroy");
+            return { info };
+          }),
+          logFailure: vi.fn(),
+        },
+      );
+      expect(destroyed).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("returns the same message whatever the remote failure was", async () => {

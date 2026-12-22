@@ -537,7 +537,8 @@ export async function createTcpTlsDockerConnectionConfig(
     if (target.tls.serverName) {
       // Node checks the certificate against `servername` (and sends it as SNI),
       // which is the point of the field: connect by IP, validate a hostname cert.
-      dockerOptions.agent = new Agent({ servername: target.tls.serverName });
+      // `timeout` only closes unused pooled sockets, so a replaced backend's pool empties itself.
+      dockerOptions.agent = new Agent({ servername: target.tls.serverName, keepAlive: true, timeout: 30_000 });
     }
 
     return {
@@ -577,7 +578,12 @@ export async function testTcpTlsConnection(
     const { dockerOptions } = await createTcpTlsDockerConnectionConfig(input, dependencies);
     const createDockerClient = dependencies.createDockerClient ?? ((options: DockerOptions) => new Docker(options));
     const docker = createDockerClient({ ...dockerOptions, timeout: timeoutMs });
-    await withDeadline(docker.info(), timeoutMs);
+    try {
+      await withDeadline(docker.info(), timeoutMs);
+    } finally {
+      // The keep-alive pool is for the long-lived backend; a one-off test must not leave its socket open.
+      dockerOptions.agent?.destroy();
+    }
 
     return {
       code: "connected",
