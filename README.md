@@ -44,7 +44,7 @@ duplicate.
 |  | Docker Desktop (Linux) | DockLite |
 |---|---|---|
 | Runs the engine in | a bundled Linux VM | the native host engine (no VM) |
-| Disk footprint | **~64 GB** VM disk image | **~26 MB** installed app |
+| Disk footprint | **~64 GB** VM disk image | **~26 MB** app; the prebuilt release adds its own Node runtime (~145 MB) |
 | Image & volume storage | separate, inside the VM | shared host storage, nothing duplicated |
 | Always-on cost | the VM runs whenever Docker is up | just the `dockerd` you already run |
 | Interface | Electron desktop shell | your browser |
@@ -150,11 +150,12 @@ to the dashboard. That shortcut is gated, not blanket:
   existing sessions.
 - Existing installs keep whatever they had. The new default applies to brand-new installs only.
 
-To reach DockLite from another machine, run it in remote mode with a non-loopback bind. Login is then
-enforced automatically, and so is a real password:
+To reach DockLite from another machine, build the frontend for same-origin use and run the server in remote
+mode with a non-loopback bind. Login is then enforced automatically, and so is a real password:
 
 ```bash
-DOCKLITE_ADMIN_PASSWORD=<a real password> \
+VITE_API_BASE_URL="" pnpm build
+DOCKLITE_ADMIN_PASSWORD='choose-a-real-password' \
 DOCKLITE_REMOTE_ENABLED=1 DOCKLITE_HOST=0.0.0.0 pnpm server:dev
 ```
 
@@ -178,9 +179,10 @@ expose them deliberately; see the comments at the top of `docker-compose.yml`.
 - Images: list, pull, remove, and find the unused ones
 - Volumes: list with sizes, create, remove, and find the unused ones
 - Networks: list, create, remove
-- Disk usage: what Docker takes up and what is not in use, with one-click clearing of the build cache
+- Disk usage: what Docker takes up and what is not in use, and clearing the build cache
 - Live updates: containers, images, volumes and networks changed from a terminal or another tool show up at once
-- Multiple engine targets (local socket, SSH and TCP with TLS), switchable from the UI
+- Multiple engine targets (local socket, SSH and TCP with TLS), switchable from the UI. An SSH host needs the
+  Docker command line installed and its key in `known_hosts`
 - In-app **Quit**, and a **mock backend** mode for smoke tests and UI development
 
 ### Container monitoring
@@ -207,7 +209,8 @@ pnpm server:dev   # backend only
 ```
 
 `pnpm dev:mock` is the standard testing ground: an in-memory adapter, no daemon required. To run the
-frontend and backend together in containers, use `make compose-up` (and `make compose-down` to stop).
+frontend and backend together in containers, use `DOCKLITE_ADMIN_PASSWORD='choose-a-real-password' make compose-up`
+(the backend refuses to start on the built-in password there), and `make compose-down` to stop.
 
 **Dependency policy.** Installs are gated by supply-chain rules in `pnpm-workspace.yaml`: package
 versions younger than 7 days are refused (`minimumReleaseAge`), and a package whose trust signals weaken
@@ -243,15 +246,17 @@ pnpm test:e2e
 | Variable | Default | Purpose |
 |---|---|---|
 | `DOCKLITE_PORT` | `9001` dev, `9010` installed app | server port |
-| `DOCKLITE_HOST` | `127.0.0.1` | bind address; a non-loopback value forces login, and refuses to start on the built-in password |
+| `DOCKLITE_HOST` | `127.0.0.1`; `0.0.0.0` in remote mode | bind address; a non-loopback value forces login, and refuses to start on the built-in password |
 | `DOCKLITE_REMOTE_ENABLED` | `0` | serve the built frontend same-origin |
+| `DOCKLITE_SYSTEM_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker socket of the built-in engine |
+| `DOCKLITE_CREDENTIAL_DIRS` | `~/.ssh` and `server/data/credentials` | folders SSH and TLS files may be read from, separated by `:` |
 | `DOCKLITE_ADAPTER` | real | set to `mock` for the in-memory adapter |
 | `DOCKLITE_ADMIN_USERNAME` / `DOCKLITE_ADMIN_PASSWORD` | `admin` / `admin` | seeded admin credentials; a real password is required for a non-loopback bind |
 | `DOCKLITE_BIND_ADDRESS` | `127.0.0.1` | compose only: host address the published ports bind to |
 | `DOCKLITE_AUTH_JWT_SECRET` | generated | JWT signing secret (never commit it) |
 
-Runtime state lives in `server/data/` (`auth-config.json`, `engine-targets.json`, TLS material). It is
-generated at startup and gitignored. Never commit it.
+Runtime state lives in `server/data/`. `auth-config.json` and `engine-targets.json` are generated at startup;
+SSH and TLS files are yours to add. All of it is gitignored. Never commit it.
 
 ---
 

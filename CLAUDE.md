@@ -123,10 +123,11 @@ dependency (Radix/shadcn, TanStack Query are here), then a new package.
 
 ## Secrets & runtime state
 
-- Never commit secrets or runtime state. These are gitignored and regenerated at
-  startup: `server/data/auth-config.json` (JWT secret + admin hash),
-  `server/data/engine-targets.json`, `server/data/tls/`, `server/.env`
-  (template: `server/.env.example`). Never hardcode `jwtSecret`.
+- Never commit secrets or runtime state. These are gitignored:
+  `server/data/auth-config.json` (JWT secret + admin hash) and
+  `server/data/engine-targets.json`, both regenerated at startup, plus
+  `server/data/tls/`, `server/data/credentials/` and `server/.env`
+  (template: `server/.env.example`), which are not. Never hardcode `jwtSecret`.
 
 ## Git
 
@@ -223,3 +224,5 @@ a skill.
 - Call `outdateDiskUsage` (`src/hooks/use-disk-usage.ts`) after anything that removes or creates images,
   volumes or containers. Its figures are cached, and showing the old ones after a deletion looks as if
   the deletion failed.
+- Point the built-in engine at another socket with `DOCKLITE_SYSTEM_DOCKER_SOCKET`; `DOCKLITE_DOCKER_SOCKET`
+  does not change which socket is used, though the docs said so until v0.3.0.

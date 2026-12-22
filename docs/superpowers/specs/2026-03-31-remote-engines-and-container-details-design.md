@@ -84,7 +84,7 @@ This is the best incremental fit for the current codebase:
 
 The current implementation only supports fixed local targets:
 
-- [server/src/engine-controller.ts](../../../server/src/engine-controller.ts)
+- `server/src/engine-controller.ts` (since replaced by `server/src/engine-manager.ts`)
 - [src/pages/DockerSettings.tsx](../../../src/pages/DockerSettings.tsx)
 - [src/lib/api/resources.ts](../../../src/lib/api/resources.ts)
 

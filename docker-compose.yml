@@ -18,7 +18,7 @@ services:
     working_dir: /app
     command: sh -lc "npm install -g pnpm@11.21.0 && pnpm install && pnpm server:dev"
     environment:
-      DOCKLITE_DOCKER_SOCKET: /var/run/docker.sock
+      DOCKLITE_SYSTEM_DOCKER_SOCKET: /var/run/docker.sock
       # Container-internal bind; host-side exposure is the ports entry below.
       DOCKLITE_HOST: 0.0.0.0
       DOCKLITE_PORT: 9001

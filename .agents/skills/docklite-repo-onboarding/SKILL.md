@@ -32,7 +32,7 @@ You should treat the repo as:
 ## Current Shape
 
 - App shell and routing are established, behind a `Login` page and auth gate
-- Product pages exist for Dashboard, Containers (+ Container details), Images, Volumes, Networks, and Docker Settings
+- Product pages exist for Dashboard, Containers (+ Container details), Images, Volumes, Networks, Disk usage, and Docker Settings
 - Frontend state is driven through typed API helpers and TanStack Query hooks (`src/hooks/use-*.ts`)
 - A local backend in `server/` (Express 5 + `ws`, `dockerode`) provides Docker and mock adapters, split into per-resource routers under `server/src/routes/`
 - Auth lives in `server/src/auth/`; local + remote engine targets are managed by `server/src/engine-manager.ts` and `server/src/engine-targets/`
