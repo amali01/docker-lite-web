@@ -18,7 +18,7 @@ describe("Docker over ssh", () => {
   let logins: number;
   let sessions: number;
   let maxSessions: number;
-  let onExec: "answer" | "slow" | "hang" | "drop";
+  let onExec: "answer" | "slow" | "hang" | "drop" | "no docker";
   let sockets: Set<Socket>;
   let port: number;
   let stop: () => void;
@@ -51,6 +51,12 @@ describe("Docker over ssh", () => {
             if (onExec === "drop") return sockets.forEach((socket) => socket.destroy());
             const start = () => {
               const channel = acceptExec();
+              if (onExec === "no docker") {
+                channel.stderr.write("permission denied while connecting to docker.sock\n");
+                channel.exit(1);
+                channel.end();
+                return;
+              }
               const upstream = connect(enginePort, "127.0.0.1");
               channel.pipe(upstream).pipe(channel);
               upstream.on("error", () => {});
@@ -160,6 +166,19 @@ describe("Docker over ssh", () => {
     onExec = "answer";
     expect(await docker.version()).toMatchObject({ Version: "9.9" });
     agent?.destroy();
+  });
+
+  it("passes on what the remote host says is wrong", async () => {
+    onExec = "no docker";
+    const { docker, agent } = await connectDocker();
+    const answer = "The remote host answered: permission denied while connecting to docker.sock";
+    await expect(docker.version()).rejects.toThrow(answer);
+    agent?.destroy();
+    // Shown in full: whoever reads it could log in there, and it is not about their credentials.
+    expect(await testSshConnection(target(), files())).toMatchObject({
+      code: "ssh_remote_command_failed",
+      health: { message: answer },
+    });
   });
 
   it("reports an unreadable key each time instead of hanging the second request", async () => {

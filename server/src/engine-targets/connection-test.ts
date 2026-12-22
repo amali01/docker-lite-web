@@ -8,7 +8,7 @@ import Docker from "dockerode";
 import { BackendError, EngineTargetHealth } from "../types";
 import { INSECURE_TCP_CODE, INSECURE_TCP_MESSAGE } from "./schemas";
 import { sanitizeHealthMessage } from "./profile";
-import { SshDockerAgent } from "./ssh-agent";
+import { RemoteCommandError, SshDockerAgent } from "./ssh-agent";
 
 type DockerOptions = ConstructorParameters<typeof Docker>[0];
 
@@ -33,6 +33,7 @@ export type ConnectionTestCode =
   | "insecure_tcp_not_supported"
   | "invalid_profile"
   | "ssh_auth_failed"
+  | "ssh_remote_command_failed"
   | "ssh_host_key_rejected"
   | "ssh_hostname_not_found"
   | "unsupported_ssh_configuration";
@@ -74,6 +75,8 @@ const SELF_DESCRIBING_CODES: ReadonlySet<ConnectionTestCode> = new Set<Connectio
   INSECURE_TCP_CODE,
   "unsupported_ssh_configuration",
   "ssh_host_key_rejected",
+  // Only reached after a successful login, so it tells a stranger nothing.
+  "ssh_remote_command_failed",
 ]);
 
 class ConnectionTimeoutError extends Error {}
@@ -473,6 +476,11 @@ function classifySshFailure(error: unknown, checkedAt: string): ConnectionTestRe
         checkedAt,
       },
     };
+  }
+
+  // Before the login check below: "permission denied" here is about the remote Docker socket.
+  if (error instanceof RemoteCommandError) {
+    return { code: "ssh_remote_command_failed", health: { status: "unhealthy", message, checkedAt } };
   }
 
   if (errorCode === "ENOTFOUND") {

@@ -6,6 +6,9 @@ import ssh2, { type Client, type ClientChannel, type ConnectConfig } from "ssh2"
 const MAX_CHANNELS = 8;
 const IDLE_CLOSE_MS = 30_000;
 
+/** The login worked, but the remote host could not run Docker's side; `message` is its own explanation. */
+export class RemoteCommandError extends Error {}
+
 type Login = { client: Client; ready: Promise<void>; channels: number; full: boolean; idle?: NodeJS.Timeout };
 
 /**
@@ -43,23 +46,31 @@ export class SshDockerAgent extends Agent {
     const login = [...this.logins].find((candidate) => !candidate.full && candidate.channels < MAX_CHANNELS) ?? this.connect();
     clearTimeout(login.idle);
     login.channels++;
+    let channel: ClientChannel;
+    let exitCode: number | null = null;
+    let complaint = "";
+    const refusal = () =>
+      exitCode && complaint ? new RemoteCommandError(`The remote host answered: ${complaint.trim().slice(0, 1000)}`) : null;
     try {
       await login.ready;
-      const channel = await new Promise<ClientChannel>((resolve, reject) => {
-        login.client.exec("docker system dial-stdio", (error, stream) => (error ? reject(error) : resolve(stream)));
+      channel = await new Promise<ClientChannel>((resolve, reject) => {
+        login.client.exec("docker system dial-stdio", (error, stream) => {
+          if (error) return reject(error);
+          // Listens from here on, as the remote side can fail in the same packet that opened the session. What it says
+          // ("docker: command not found") is worth more than the "socket hang up" that would follow.
+          stream.stderr.on("data", (text: Buffer) => {
+            if (complaint.length < 1000) complaint += text.toString("utf8");
+          });
+          stream.once("exit", (code: number | null) => {
+            exitCode = code;
+            const error = refusal();
+            if (error) stream.emit("error", error);
+          });
+          // The request sees a broken channel as a closed socket; without a listener an error would crash the server.
+          stream.on("error", () => {});
+          resolve(stream);
+        });
       });
-      channel.once("close", () => this.release(login));
-      // The request sees a broken channel as a closed socket; without a listener an error would crash the server.
-      channel.on("error", () => {});
-      channel.stderr.resume();
-      // ssh2 reports a channel closed only once it was read to the end, which nobody does for a request given up
-      // before it got its channel: without this, each of those would keep its place in the login for good.
-      const destroy = channel.destroy.bind(channel);
-      channel.destroy = (...args) => {
-        channel.resume();
-        return destroy(...args);
-      };
-      return channel;
     } catch (error) {
       const shared = login.channels > 1 && this.logins.has(login);
       this.release(login);
@@ -68,6 +79,23 @@ export class SshDockerAgent extends Agent {
       login.full = true;
       return this.open();
     }
+
+    channel.once("close", () => this.release(login));
+    // ssh2 reports a channel closed only once it was read to the end, which nobody does for a request given up
+    // before it got its channel: without this, each of those would keep its place in the login for good.
+    const destroy = channel.destroy.bind(channel);
+    channel.destroy = (...args) => {
+      channel.resume();
+      return destroy(...args);
+    };
+    // Lets the rest of that first packet through before Node takes the channel over.
+    await new Promise((resolve) => setImmediate(resolve));
+    const error = refusal();
+    if (error) {
+      channel.destroy();
+      throw error;
+    }
+    return channel;
   }
 
   private connect() {
