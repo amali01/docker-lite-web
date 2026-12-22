@@ -1037,13 +1037,12 @@ export function buildRecreateOptions(
 
 /**
  * Groups a stack's containers into waves that may stop together: a service stops only after everything that
- * depends on it has. Without usable dependency labels (Compose v1, a cycle) it stays one at a time, in the given order.
+ * depends on it has. Null without usable dependency labels (Compose v1, a cycle).
  */
-export function planComposeStop<T extends { Labels?: Record<string, string> }>(containers: T[]): T[][] {
-  const oneAtATime = containers.map((container) => [container]);
+export function planComposeStop<T extends { Labels?: Record<string, string> }>(containers: T[]): T[][] | null {
   const isLabelled = ({ Labels }: T) =>
     Labels?.["com.docker.compose.depends_on"] !== undefined && Labels["com.docker.compose.service"];
-  if (!containers.every(isLabelled)) return oneAtATime;
+  if (!containers.every(isLabelled)) return null;
 
   const waves: T[][] = [];
   let remaining = containers;
@@ -1056,7 +1055,7 @@ export function planComposeStop<T extends { Labels?: Record<string, string> }>(c
     );
     const isNeeded = (container: T) => needed.has(container.Labels?.["com.docker.compose.service"] ?? "");
     const wave = remaining.filter((container) => !isNeeded(container));
-    if (wave.length === 0) return oneAtATime;
+    if (wave.length === 0) return null;
     waves.push(wave);
     remaining = remaining.filter(isNeeded);
   }
@@ -1356,7 +1355,10 @@ export async function createDockerBackend(
     };
 
     // Each stop can take its full grace period, so independent services share the wait.
-    const waves = action === "stop" ? planComposeStop(projectContainers) : projectContainers.map((c) => [c]);
+    // Starting is the same plan backwards: what others depend on comes first.
+    const stopWaves = action === "remove" ? null : planComposeStop(projectContainers);
+    const waves =
+      (action === "start" ? stopWaves?.toReversed() : stopWaves) ?? projectContainers.map((container) => [container]);
     for (const wave of waves) {
       const failures: unknown[] = [];
       await forEachBounded(wave, (c) => act(c.Id).catch((error: unknown) => void failures.push(error)));

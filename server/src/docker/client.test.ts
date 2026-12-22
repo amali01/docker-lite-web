@@ -468,7 +468,7 @@ describe("stopping a compose stack", () => {
     },
   });
   const plan = (...members: Array<ReturnType<typeof member>>) =>
-    planComposeStop(members).map((wave) => wave.map((container) => container.Id));
+    planComposeStop(members)?.map((wave) => wave.map((container) => container.Id));
 
   it("stops dependents before what they depend on, and independent services together", () => {
     expect(
@@ -488,11 +488,11 @@ describe("stopping a compose stack", () => {
     ]);
   });
 
-  it("stays one at a time, in the given order, without labels or with a cycle", () => {
-    expect(plan(member("db"), member("web", "db:service_started:false"))).toEqual([["db"], ["web"]]);
+  it("has no plan without labels or with a cycle", () => {
+    expect(plan(member("db"), member("web", "db:service_started:false"))).toBeUndefined();
     const unnamed = { Id: "unnamed", Labels: { "com.docker.compose.depends_on": "x:service_started" } };
-    expect(planComposeStop([unnamed, member("web", "x:service_started")])).toHaveLength(2);
-    expect(plan(member("a", "b"), member("solo", ""), member("b", "a"))).toEqual([["a"], ["solo"], ["b"]]);
+    expect(planComposeStop([unnamed, member("web", "x:service_started")])).toBeNull();
+    expect(plan(member("a", "b"), member("solo", ""), member("b", "a"))).toBeUndefined();
   });
 
   function runningStack(...members: Array<ReturnType<typeof member>>) {
@@ -541,6 +541,13 @@ describe("stopping a compose stack", () => {
     await backend.stopComposeProject("shop");
     expect(engine.calls).toHaveLength(20);
     expect(peak).toBe(8);
+  });
+
+  it("starts a stack the other way round: what others depend on comes first", async () => {
+    runningStack(member("web", "db:service_started:false"), member("db", ""));
+    const backend = await createDockerBackend({}, "tcp://test");
+    await backend.startComposeProject("shop");
+    expect(engine.calls).toEqual(["start:/db", "start:/web"]);
   });
 
   it("goes on to the next wave when a container had already stopped", async () => {
