@@ -23,7 +23,7 @@ import {
 import { removeVolume } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { VolumeSummary } from "@/lib/api/types";
-import { inferComposeProjectFromName } from "@/lib/resource-groups";
+import { inferComposeProjectFromName, keepGroupsTogether, sortByName, ungrouped } from "@/lib/resource-groups";
 
 const projectOf = (volume: VolumeSummary) => inferComposeProjectFromName(volume.name);
 
@@ -47,6 +47,7 @@ export default function Volumes() {
   const identify = (item: VolumeSummary) => item.name;
   const reason = (item: VolumeSummary) => (item.inUse == null ? "Usage unknown" : item.inUse ? "In use" : "");
   const label = (item: VolumeSummary) => item.name;
+  const shownName = (item: VolumeSummary) => (isAnonymous(item) ? item.name.slice(0, 12) : item.name);
   const usage = params.get("usage") ?? "";
   const filtered = volumes.filter(
     (item) =>
@@ -58,15 +59,19 @@ export default function Volumes() {
   const sizes = diskUsage.data?.volumeSizes ?? {};
   const sizeOf = (item: VolumeSummary) =>
     Object.hasOwn(sizes, item.name) ? formatDiskBytes(sizes[item.name]) : diskUsage.isLoading ? "Measuring…" : item.size;
-  if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
   const bytesOf = (item: VolumeSummary) => (Object.hasOwn(sizes, item.name) ? sizes[item.name] : undefined);
-  if (params.get("sort") === "size") filtered.sort((a, b) => (bytesOf(b) ?? 0) - (bytesOf(a) ?? 0));
-  const { rows, pager } = usePage(filtered);
+  const bySize = params.get("sort") === "size";
+  const sorted = bySize
+    ? filtered.sort((a, b) => (bytesOf(b) ?? 0) - (bytesOf(a) ?? 0))
+    : params.get("sort") === "name"
+      ? sortByName(filtered, shownName, projectOf)
+      : keepGroupsTogether(filtered, projectOf);
+  const { rows, pager } = usePage(sorted);
   const eligible = rows.filter((item) => !reason(item));
   const selection = useTableSelection(eligible.map(identify));
   const selectedVolumes = eligible.filter((item) => selection.selectedIdSet.has(identify(item)));
   // Rows move when the sizes arrive, which would drop a selection made before that.
-  const sorting = params.get("sort") === "size" && diskUsage.isFetching;
+  const sorting = bySize && diskUsage.isFetching;
   const locked = !!(volumesQuery.error || progress || removeMutation.isPending || sorting);
 
   if (volumesQuery.isLoading) {
@@ -203,10 +208,10 @@ export default function Volumes() {
       {rows.length ? (
         <ResourceTable
           items={rows}
-          all={filtered}
+          all={sorted}
           getId={identify}
           name={label}
-          getProject={projectOf}
+          getProject={bySize ? ungrouped : projectOf}
           protectedReason={reason}
           pending={locked}
           selection={selection}
@@ -216,7 +221,7 @@ export default function Volumes() {
             <>
               <td>
                 <details>
-                  <summary title={item.name}>{isAnonymous(item) ? item.name.slice(0, 12) + "…" : item.name}</summary>
+                  <summary title={item.name}>{shownName(item) + (isAnonymous(item) ? "…" : "")}</summary>
                   {isAnonymous(item) && (
                     <>
                       <p>Anonymous: created for a container without being given a name</p>

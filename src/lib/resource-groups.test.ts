@@ -1,6 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { buildResourceRowEntries, inferComposeProjectFromName, useResourceGroups } from "./resource-groups";
+import {
+  buildResourceRowEntries,
+  inferComposeProjectFromName,
+  keepGroupsTogether,
+  sortByName,
+  useResourceGroups,
+} from "./resource-groups";
 
 // The heuristic itself now lives in ./compose-project (moved for M24 —
 // shared with the server, see ./compose-project.test.ts). This re-export
@@ -15,6 +21,33 @@ interface Item {
 }
 
 const project = (item: Item) => inferComposeProjectFromName(item.name);
+
+describe("ordering", () => {
+  const named = (...names: string[]) => names.map((name) => ({ id: name, name }));
+  const names = (items: Item[]) => items.map((item) => item.name);
+
+  it("moves a scattered project up to its first item and leaves the rest in order", () => {
+    expect(names(keepGroupsTogether(named("b-1x", "solo", "a-x", "b-2x", "other"), project))).toEqual([
+      "b-1x", "b-2x", "solo", "a-x", "other",
+    ]);
+  });
+
+  it("treats an empty project label as none", () => {
+    expect(names(keepGroupsTogether(named("a", "b", "c"), (item) => (item.name === "b" ? null : "")))).toEqual(["a", "b", "c"]);
+  });
+
+  it("sorts by name with numbers in counting order, and a group by its heading", () => {
+    const heading = (item: Item) => (item.name.startsWith("z") ? "beta" : null);
+    expect(names(sortByName(named("web10", "z-two", "Alpha", "web2", "z-one", "gamma"), (i) => i.name, heading))).toEqual([
+      "Alpha", "z-one", "z-two", "gamma", "web2", "web10",
+    ]);
+  });
+
+  it("sorts the only item of a project by its own name, as no heading is shown for it", () => {
+    const heading = (item: Item) => (item.name === "zed" ? "aaa" : null);
+    expect(names(sortByName(named("zed", "mid"), (i) => i.name, heading))).toEqual(["mid", "zed"]);
+  });
+});
 
 describe("buildResourceRowEntries", () => {
   it("keeps a lone project member as a flat item row", () => {
@@ -66,6 +99,18 @@ describe("buildResourceRowEntries", () => {
 });
 
 describe("useResourceGroups expansion", () => {
+  it("keeps a group collapsed while another page is shown", () => {
+    const all = ["app-a", "app-b", "solo"].map((name) => ({ id: name, name }));
+    const { result, rerender } = renderHook(
+      ({ items }) => useResourceGroups({ items, all, getProject: project, getId: (i) => i.id, selectedIds: [] }),
+      { initialProps: { items: all.slice(0, 2) } },
+    );
+    act(() => result.current.toggleGroup("app"));
+    rerender({ items: all.slice(2) });
+    rerender({ items: all.slice(0, 2) });
+    expect(result.current.expandedGroups).toEqual({ app: false });
+  });
+
   const items: Item[] = [
     { id: "1", name: "myapp-db" },
     { id: "2", name: "myapp-web" },

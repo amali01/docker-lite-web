@@ -15,7 +15,7 @@ import { useCreateNetwork, useNetworks, useRemoveNetwork, networksQueryKey } fro
 import { removeNetwork } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { NetworkSummary } from "@/lib/api/types";
-import { inferComposeProjectFromName } from "@/lib/resource-groups";
+import { inferComposeProjectFromName, keepGroupsTogether, sortByName } from "@/lib/resource-groups";
 
 const DEFAULT_NETWORKS = ["bridge", "host", "none"];
 
@@ -43,8 +43,9 @@ export default function Networks() {
   const filtered = networks.filter((item) =>
     Object.values(item).join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   );
-  if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
-  const { rows, pager } = usePage(filtered);
+  const sorted =
+    params.get("sort") === "name" ? sortByName(filtered, label, projectOf) : keepGroupsTogether(filtered, projectOf);
+  const { rows, pager } = usePage(sorted);
   const eligible = rows.filter((item) => !reason(item));
   const selection = useTableSelection(eligible.map(identify));
   const selectedNetworks = eligible.filter((item) => selection.selectedIdSet.has(identify(item)));
@@ -178,7 +179,7 @@ export default function Networks() {
       {rows.length ? (
         <ResourceTable
           items={rows}
-          all={filtered}
+          all={sorted}
           getId={identify}
           name={label}
           getProject={projectOf}

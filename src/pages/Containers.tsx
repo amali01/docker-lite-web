@@ -31,11 +31,25 @@ import { useEngineInfo } from "@/hooks/use-engine";
 import { ContainerSummary, RunContainerPayload } from "@/lib/api/types";
 import { usePage, useInventoryParams, ReadError, SizesNotice } from "@/components/Inventory";
 import { engineHostFromEndpoint } from "@/lib/port-links";
-import { useResourceGroups } from "@/lib/resource-groups";
+import { keepGroupsTogether, sortByName, ungrouped, useResourceGroups } from "@/lib/resource-groups";
 
 const EMPTY: ContainerSummary[] = [];
 const projectOf = (c: ContainerSummary) => c.composeProject;
 const idOf = (c: ContainerSummary) => c.id;
+/** The name a row shows: under its stack's heading, without the stack's name in front. */
+function shownName(c: ContainerSummary, nested: boolean) {
+  const name = c.name.replace(/^\//, "");
+  const prefix = nested && c.composeProject ? c.composeProject + "-" : "";
+  return name.startsWith(prefix) ? name.slice(prefix.length) || name : name;
+}
+// Restarting and paused are rare and worth noticing; most stopped containers were simply shut down.
+const STATUS_ORDER = { restarting: 0, paused: 1, running: 2, stopped: 3 };
+const MEMORY_UNITS = ["B", "KB", "MB", "GB", "TB"];
+/** The amount the row shows. Not the share of the limit: that puts a small container with a low limit first. */
+function usedMemory({ memUsage }: ContainerSummary) {
+  const [amount, unit] = memUsage?.split(" ") ?? [];
+  return amount ? Number(amount) * 1024 ** MEMORY_UNITS.indexOf(unit.replace("i", "")) : -1;
+}
 export default function Containers() {
   return <ContainerInventory />;
 }
@@ -58,6 +72,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
   const containers = containersQuery.data ?? EMPTY;
   // Measured only for someone who asks for it: the list itself is polled, and this is slow.
   const bySize = sort === "size";
+  const ranked = bySize || sort === "cpu" || sort === "memory";
   const diskUsage = useDiskUsage(bySize);
   // Rows move when the sizes arrive, which would drop a selection made before that.
   const settling = bySize && diskUsage.isFetching;
@@ -73,16 +88,13 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
             v?.toLowerCase().includes(q),
           )),
     );
-    const order = { restarting: 0, paused: 1, stopped: 2, running: 3 };
-    if (sort === "name") matches.sort((a, b) => a.name.localeCompare(b.name));
-    if (sort === "attention") matches.sort((a, b) => order[a.status] - order[b.status]);
-    if (sort === "cpu" || sort === "memory") {
-      const field = sort === "cpu" ? "cpuPercent" : "memPercent";
-      matches.sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
-    }
+    if (sort === "name") return sortByName(matches, shownName, projectOf);
+    if (sort === "attention") matches.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+    if (sort === "cpu") matches.sort((a, b) => (b.cpuPercent ?? -1) - (a.cpuPercent ?? -1));
+    if (sort === "memory") matches.sort((a, b) => usedMemory(b) - usedMemory(a));
     if (sizes) matches.sort((a, b) => (sizes[b.id] ?? 0) - (sizes[a.id] ?? 0));
-    return matches;
-  }, [containers, filter, status, sort, sizes]);
+    return ranked ? matches : keepGroupsTogether(matches, projectOf);
+  }, [containers, filter, status, sort, sizes, ranked]);
   const { rows, pager } = usePage(filtered, dashboard ? 8 : 32);
   const selection = useTableSelection(rows.map(idOf));
   const selectedContainers = rows.filter((c) => selection.selectedIdSet.has(c.id));
@@ -91,7 +103,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
     persistenceKey: "docklite-groups:" + engineQuery.data?.selectedEngineId + ":" + dashboard,
     items: rows,
     all: filtered,
-    getProject: projectOf,
+    getProject: ranked ? ungrouped : projectOf,
     getId: idOf,
     selectedIds: selection.selectedIds,
   });
@@ -211,8 +223,6 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
 
   function row(c: ContainerSummary, nested = false) {
     const name = c.name.replace(/^\//, "");
-    const projectPrefix = nested && c.composeProject ? c.composeProject + "-" : "";
-    const displayName = name.startsWith(projectPrefix) ? name.slice(projectPrefix.length) || name : name;
     const stale = c.sampledAt && containersQuery.dataUpdatedAt - Date.parse(c.sampledAt) > 25000;
     const expanded = monitorId === c.id;
     const toggle = () => setMonitorId(expanded ? null : c.id);
@@ -240,7 +250,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
             />
           </td>
           <td>
-            <ContainerNameLink containerId={c.id} containerName={name} displayName={displayName} />
+            <ContainerNameLink containerId={c.id} containerName={name} displayName={shownName(c, nested)} />
             <button
               type="button"
               id={"monitor-" + c.id}

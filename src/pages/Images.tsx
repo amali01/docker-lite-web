@@ -18,7 +18,7 @@ import { removeImage } from "@/lib/api/resources";
 import { runBulkAction } from "@/lib/bulk-action";
 import { copyToClipboard } from "@/lib/clipboard";
 import { ImageSummary } from "@/lib/api/types";
-import { inferComposeProjectFromName } from "@/lib/resource-groups";
+import { inferComposeProjectFromName, keepGroupsTogether, sortByName, ungrouped } from "@/lib/resource-groups";
 
 const projectOf = (image: ImageSummary) => {
   if (image.repository === "<none>") return null;
@@ -63,9 +63,13 @@ export default function Images() {
       matchesUsage(item.inUse, usage) &&
       matchesText(filter, [item.repository, item.tag, ...(item.tags ?? []), item.id, item.size, item.created]),
   );
-  if (params.get("sort") === "name") filtered.sort((a, b) => label(a).localeCompare(label(b)));
-  if (params.get("sort") === "size") filtered.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
-  const { rows, pager } = usePage(filtered);
+  const bySize = params.get("sort") === "size";
+  const sorted = bySize
+    ? filtered.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
+    : params.get("sort") === "name"
+      ? sortByName(filtered, label, projectOf)
+      : keepGroupsTogether(filtered, projectOf);
+  const { rows, pager } = usePage(sorted);
   const selection = useTableSelection(rows.map(identify));
   const selectedImages = rows.filter((item) => selection.selectedIdSet.has(identify(item)));
   const selectedBytes = selectedImages.reduce((sum, image) => sum + (image.sizeBytes ?? 0), 0);
@@ -213,10 +217,10 @@ export default function Images() {
       {rows.length ? (
         <ResourceTable
           items={rows}
-          all={filtered}
+          all={sorted}
           getId={identify}
           name={label}
-          getProject={projectOf}
+          getProject={bySize ? ungrouped : projectOf}
           protectedReason={() => ""}
           pending={locked}
           selection={selection}

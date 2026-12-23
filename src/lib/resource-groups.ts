@@ -66,6 +66,41 @@ export function buildResourceRowEntries<T>(
   return entries;
 }
 
+/** For lists ranked by a measurement: grouping would put small items above larger ones. */
+export const ungrouped = () => null;
+
+/** Moves each project's items up to its first one. Done before paging, so a project only continues on the next page
+ * when it does not fit on this one. */
+export function keepGroupsTogether<T>(items: T[], getProject: (item: T) => string | null): T[] {
+  const groups = new Map<string | T, T[]>();
+  for (const item of items) {
+    const key = getProject(item) || item;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.values()].flatMap((group) => group);
+}
+
+const byName = new Intl.Collator(undefined, { numeric: true }).compare;
+
+/** Sorts by the names as they are read on screen: a group by its heading, and its items within it. `getName` is told
+ * whether the item stands under a heading, where a list may show a shorter name. */
+export function sortByName<T>(
+  items: T[],
+  getName: (item: T, grouped: boolean) => string,
+  getProject: (item: T) => string | null,
+): T[] {
+  const headings = new Map<T, string>();
+  for (const entry of buildResourceRowEntries(items, getProject)) {
+    if (entry.type === "group") entry.items.forEach((item) => headings.set(item, entry.project));
+  }
+  const name = (item: T) => getName(item, headings.has(item));
+  const heading = (item: T) => headings.get(item) ?? name(item);
+  const sorted = [...items].sort((a, b) => byName(heading(a), heading(b)) || byName(name(a), name(b)));
+  return keepGroupsTogether(sorted, getProject);
+}
+
 export interface GroupSelectionState {
   allSelected: boolean;
   partiallySelected: boolean;
@@ -122,9 +157,18 @@ export function useResourceGroups<T>({
     }
   });
 
-  const visibleToggles = Object.entries(toggledGroups).filter(([groupId]) => visibleGroupIds.includes(groupId));
-  if (!persistenceKey && visibleToggles.length !== Object.keys(toggledGroups).length) {
-    setToggledGroups(Object.fromEntries(visibleToggles));
+  // By the whole list, not this page of it: a group on another page still exists.
+  const knownGroups = useMemo(
+    () =>
+      new Set(
+        buildResourceRowEntries(all ?? items, getProject).map((entry) => (entry.type === "group" ? entry.project : null)),
+      ),
+    [all, items, getProject],
+  );
+  const keptToggles = Object.entries(toggledGroups).filter(([groupId]) => knownGroups.has(groupId));
+  // A ranked list shows no groups for now; they come back with the next sort, as they were left.
+  if (!persistenceKey && getProject !== ungrouped && keptToggles.length !== Object.keys(toggledGroups).length) {
+    setToggledGroups(Object.fromEntries(keptToggles));
   }
 
   const expandedGroups = useMemo(
