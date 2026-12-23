@@ -45,7 +45,7 @@ export default function Networks() {
   );
   const sorted =
     params.get("sort") === "name" ? sortByName(filtered, label, projectOf) : keepGroupsTogether(filtered, projectOf);
-  const { rows, pager } = usePage(sorted);
+  const { rows, pager } = usePage(sorted, projectOf);
   const eligible = rows.filter((item) => !reason(item));
   const selection = useTableSelection(eligible.map(identify));
   const selectedNetworks = eligible.filter((item) => selection.selectedIdSet.has(identify(item)));

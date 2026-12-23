@@ -5,6 +5,7 @@ import {
   inferComposeProjectFromName,
   keepGroupsTogether,
   sortByName,
+  splitIntoPages,
   useResourceGroups,
 } from "./resource-groups";
 
@@ -46,6 +47,35 @@ describe("ordering", () => {
   it("sorts the only item of a project by its own name, as no heading is shown for it", () => {
     const heading = (item: Item) => (item.name === "zed" ? "aaa" : null);
     expect(names(sortByName(named("zed", "mid"), (i) => i.name, heading))).toEqual(["mid", "zed"]);
+  });
+});
+
+describe("splitIntoPages", () => {
+  /** "a3" is three items of project a; "-2" is two items without a project. */
+  const list = (...parts: string[]) =>
+    parts.flatMap((part, at) => Array.from({ length: Number(part.slice(1)) }, () => ({ project: part[0] === "-" ? null : part[0], at })));
+  const pageSizes = (size: number, ...parts: string[]) =>
+    splitIntoPages(list(...parts), size, (item) => item.project).map((page) => page.length);
+
+  it("fills pages to the usual size when there are no projects", () => {
+    expect(pageSizes(8, "-20")).toEqual([8, 8, 4]);
+    expect(pageSizes(8, "-8")).toEqual([8]);
+    expect(pageSizes(8)).toEqual([0]);
+  });
+
+  it("grows a page to finish a project, up to exactly 50", () => {
+    expect(pageSizes(8, "a7", "b7", "-3")).toEqual([14, 3]);
+    expect(pageSizes(8, "-7", "a43", "-1")).toEqual([50, 1]);
+  });
+
+  it("starts a project on a new page when it would pass 50, and splits only one that is larger itself", () => {
+    expect(pageSizes(8, "-7", "a44")).toEqual([7, 44]);
+    expect(pageSizes(8, "-2", "a120", "-3")).toEqual([2, 50, 50, 20, 3]);
+  });
+
+  it("loses and repeats nothing", () => {
+    const items = list("-7", "a44", "b120", "-9", "c8");
+    expect(splitIntoPages(items, 8, (item) => item.project).flat()).toEqual(items);
   });
 });
 

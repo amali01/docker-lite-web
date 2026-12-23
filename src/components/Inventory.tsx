@@ -3,6 +3,7 @@ import { useSearchParams, Link } from "react-router-dom";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { splitIntoPages } from "@/lib/resource-groups";
 
 export function useInventoryParams() {
   const [params, setParams] = useSearchParams();
@@ -21,21 +22,24 @@ export function useInventoryParams() {
   return { params, update, filter, setFilter: (q: string) => update({ q }) };
 }
 
-export function usePage<T>(rows: T[], size = 40) {
+/** `getProject` as the list groups its rows: a group is kept on one page where it fits. */
+export function usePage<T>(rows: T[], getProject: (item: T) => string | null, size = 40) {
   const { params, update } = useInventoryParams();
-  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const split = splitIntoPages(rows, size, getProject);
+  const pages = split.length;
   const page = Math.min(pages, Math.max(1, Math.floor(Number(params.get("page"))) || 1));
-  const start = (page - 1) * size;
+  const shown = split[page - 1];
+  const start = split.slice(0, page - 1).reduce((sum, earlier) => sum + earlier.length, 0);
   function go(n: number) {
     update({ page: String(n) });
     document.querySelector(".inventory")?.scrollIntoView?.({ block: "start" });
   }
   return {
-    rows: rows.slice(start, start + size),
+    rows: shown,
     pager: pages > 1 && (
       <nav aria-label="Inventory pages" className="pager">
         <span>
-          {start + 1}–{Math.min(start + size, rows.length)} of {rows.length} · Select all applies to this page
+          {start + 1}–{start + shown.length} of {rows.length} · Select all applies to this page
         </span>
         <div className="flex gap-2">
           <button aria-label="Previous page" disabled={page === 1} onClick={() => go(page - 1)}>

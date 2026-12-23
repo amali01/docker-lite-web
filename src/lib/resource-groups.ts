@@ -69,9 +69,8 @@ export function buildResourceRowEntries<T>(
 /** For lists ranked by a measurement: grouping would put small items above larger ones. */
 export const ungrouped = () => null;
 
-/** Moves each project's items up to its first one. Done before paging, so a project only continues on the next page
- * when it does not fit on this one. */
-export function keepGroupsTogether<T>(items: T[], getProject: (item: T) => string | null): T[] {
+/** Items by project, each project at the position of its first item; an item without one stands alone. */
+function byProject<T>(items: T[], getProject: (item: T) => string | null): T[][] {
   const groups = new Map<string | T, T[]>();
   for (const item of items) {
     const key = getProject(item) || item;
@@ -79,7 +78,30 @@ export function keepGroupsTogether<T>(items: T[], getProject: (item: T) => strin
     if (group) group.push(item);
     else groups.set(key, [item]);
   }
-  return [...groups.values()].flatMap((group) => group);
+  return [...groups.values()];
+}
+
+/** Moves each project's items up to its first one. */
+export function keepGroupsTogether<T>(items: T[], getProject: (item: T) => string | null): T[] {
+  return byProject(items, getProject).flatMap((group) => group);
+}
+
+const MAX_PAGE_SIZE = 50;
+
+/** Pages of `size` items that grow, up to 50, rather than break a project in two. Only a larger one is split. */
+export function splitIntoPages<T>(items: T[], size: number, getProject: (item: T) => string | null): T[][] {
+  const pages: T[][] = [];
+  let page: T[] = [];
+  for (const group of byProject(items, getProject)) {
+    if (page.length >= size || (page.length > 0 && page.length + group.length > MAX_PAGE_SIZE)) {
+      pages.push(page);
+      page = [];
+    }
+    page.push(...group);
+    while (page.length > MAX_PAGE_SIZE) pages.push(page.splice(0, MAX_PAGE_SIZE));
+  }
+  if (page.length > 0 || pages.length === 0) pages.push(page);
+  return pages;
 }
 
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;
@@ -116,7 +138,7 @@ export interface UseResourceGroupsResult<T> {
 /**
  * React binding around the row construction: memoizes the grouped rows, keeps
  * an expand/collapse map that defaults new groups to expanded and prunes groups
- * that disappear, and derives group-level selection state from the caller's
+ * that disappear (unless the map is persisted), and derives group-level selection state from the caller's
  * current selected ids.
  *
  * `getProject` must be a stable reference (define it at module scope) — it is a

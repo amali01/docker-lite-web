@@ -64,12 +64,13 @@ export default function Images() {
       matchesText(filter, [item.repository, item.tag, ...(item.tags ?? []), item.id, item.size, item.created]),
   );
   const bySize = params.get("sort") === "size";
+  const groupOf = bySize ? ungrouped : projectOf;
   const sorted = bySize
     ? filtered.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     : params.get("sort") === "name"
       ? sortByName(filtered, label, projectOf)
       : keepGroupsTogether(filtered, projectOf);
-  const { rows, pager } = usePage(sorted);
+  const { rows, pager } = usePage(sorted, groupOf);
   const selection = useTableSelection(rows.map(identify));
   const selectedImages = rows.filter((item) => selection.selectedIdSet.has(identify(item)));
   const selectedBytes = selectedImages.reduce((sum, image) => sum + (image.sizeBytes ?? 0), 0);
@@ -220,7 +221,7 @@ export default function Images() {
           all={sorted}
           getId={identify}
           name={label}
-          getProject={bySize ? ungrouped : projectOf}
+          getProject={groupOf}
           protectedReason={() => ""}
           pending={locked}
           selection={selection}

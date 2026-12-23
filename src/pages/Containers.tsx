@@ -73,6 +73,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
   // Measured only for someone who asks for it: the list itself is polled, and this is slow.
   const bySize = sort === "size";
   const ranked = bySize || sort === "cpu" || sort === "memory";
+  const groupOf = ranked ? ungrouped : projectOf;
   const diskUsage = useDiskUsage(bySize);
   // Rows move when the sizes arrive, which would drop a selection made before that.
   const settling = bySize && diskUsage.isFetching;
@@ -93,9 +94,9 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
     if (sort === "cpu") matches.sort((a, b) => (b.cpuPercent ?? -1) - (a.cpuPercent ?? -1));
     if (sort === "memory") matches.sort((a, b) => usedMemory(b) - usedMemory(a));
     if (sizes) matches.sort((a, b) => (sizes[b.id] ?? 0) - (sizes[a.id] ?? 0));
-    return ranked ? matches : keepGroupsTogether(matches, projectOf);
-  }, [containers, filter, status, sort, sizes, ranked]);
-  const { rows, pager } = usePage(filtered, dashboard ? 8 : 32);
+    return keepGroupsTogether(matches, groupOf);
+  }, [containers, filter, status, sort, sizes, groupOf]);
+  const { rows, pager } = usePage(filtered, groupOf, dashboard ? 8 : 32);
   const selection = useTableSelection(rows.map(idOf));
   const selectedContainers = rows.filter((c) => selection.selectedIdSet.has(c.id));
   const hasSelection = selectedContainers.length > 0;
@@ -103,7 +104,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
     persistenceKey: "docklite-groups:" + engineQuery.data?.selectedEngineId + ":" + dashboard,
     items: rows,
     all: filtered,
-    getProject: ranked ? ungrouped : projectOf,
+    getProject: groupOf,
     getId: idOf,
     selectedIds: selection.selectedIds,
   });

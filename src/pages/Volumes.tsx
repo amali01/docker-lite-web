@@ -61,12 +61,13 @@ export default function Volumes() {
     Object.hasOwn(sizes, item.name) ? formatDiskBytes(sizes[item.name]) : diskUsage.isLoading ? "Measuring…" : item.size;
   const bytesOf = (item: VolumeSummary) => (Object.hasOwn(sizes, item.name) ? sizes[item.name] : undefined);
   const bySize = params.get("sort") === "size";
+  const groupOf = bySize ? ungrouped : projectOf;
   const sorted = bySize
     ? filtered.sort((a, b) => (bytesOf(b) ?? 0) - (bytesOf(a) ?? 0))
     : params.get("sort") === "name"
       ? sortByName(filtered, shownName, projectOf)
       : keepGroupsTogether(filtered, projectOf);
-  const { rows, pager } = usePage(sorted);
+  const { rows, pager } = usePage(sorted, groupOf);
   const eligible = rows.filter((item) => !reason(item));
   const selection = useTableSelection(eligible.map(identify));
   const selectedVolumes = eligible.filter((item) => selection.selectedIdSet.has(identify(item)));
@@ -211,7 +212,7 @@ export default function Volumes() {
           all={sorted}
           getId={identify}
           name={label}
-          getProject={bySize ? ungrouped : projectOf}
+          getProject={groupOf}
           protectedReason={reason}
           pending={locked}
           selection={selection}

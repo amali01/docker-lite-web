@@ -51,6 +51,21 @@ describe("Sorting containers", () => {
     expect(screen.getByText(/2 containers/)).toBeInTheDocument();
   });
 
+  it("lets a dashboard page grow to show a stack in one piece, and counts it right", async () => {
+    lists.containers = [
+      ...Array.from({ length: 5 }, (_, i) => container("one" + i, "running")),
+      ...Array.from({ length: 12 }, (_, i) => container("big-" + i, "running", { composeProject: "big" })),
+      container("last", "running"),
+    ];
+    renderWithProviders(<ContainerInventory dashboard />, "/");
+    await screen.findAllByText("one0");
+    expect(shown()).toHaveLength(5 + 1 + 12);
+    expect(screen.getByText(/1–17 of 18/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(shown()).toEqual(["last"]);
+    expect(screen.getByText(/18–18 of 18/)).toBeInTheDocument();
+  });
+
   it("ranks by CPU and by the memory used, not by the share of a limit, without grouping stacks", async () => {
     const shop = { composeProject: "shop" };
     lists.containers = [
