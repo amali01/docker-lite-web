@@ -2,7 +2,6 @@ import { useState } from "react";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, useLocation, Outlet, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppLayout } from "@/components/AppLayout";
 import { ShutdownProvider } from "@/components/ShutdownProvider";
 import { useAuthSession } from "@/hooks/use-auth";
@@ -117,29 +116,27 @@ const App = () => {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <ShutdownProvider>
-          <Sonner />
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route element={<ProtectedRoutes />}>
-                <Route element={<AppLayout />}>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/containers" element={<Containers />} />
-                  <Route path="/containers/:containerId" element={<ContainerDetails />} />
-                  <Route path="/images" element={<Images />} />
-                  <Route path="/volumes" element={<Volumes />} />
-                  <Route path="/networks" element={<Networks />} />
-                  <Route path="/disk-usage" element={<DiskUsage />} />
-                  <Route path="/settings" element={<DockerSettings />} />
-                </Route>
+      <ShutdownProvider>
+        <Sonner />
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route element={<ProtectedRoutes />}>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/containers" element={<Containers />} />
+                <Route path="/containers/:containerId" element={<ContainerDetails />} />
+                <Route path="/images" element={<Images />} />
+                <Route path="/volumes" element={<Volumes />} />
+                <Route path="/networks" element={<Networks />} />
+                <Route path="/disk-usage" element={<DiskUsage />} />
+                <Route path="/settings" element={<DockerSettings />} />
               </Route>
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </BrowserRouter>
-        </ShutdownProvider>
-      </TooltipProvider>
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </BrowserRouter>
+      </ShutdownProvider>
     </QueryClientProvider>
   );
 };
