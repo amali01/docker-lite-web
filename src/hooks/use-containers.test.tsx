@@ -4,7 +4,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   containerDetailsQueryKey,
-  containerInspectQueryKey,
   containersQueryKey,
   useContainerStatsHistory,
   useStopContainer,
@@ -49,7 +48,6 @@ describe("container mutations", () => {
     expect(invalidatedKeys).toContainEqual(containersQueryKey);
     expect(invalidatedKeys).toContainEqual(engineQueryKey);
     expect(invalidatedKeys).toContainEqual(containerDetailsQueryKey);
-    expect(invalidatedKeys).toContainEqual(containerInspectQueryKey);
   });
 });
 

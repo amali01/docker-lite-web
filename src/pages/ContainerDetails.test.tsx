@@ -10,7 +10,6 @@ vi.mock("sonner", () => ({
 }));
 
 const useContainerDetailsMock = vi.fn();
-const useContainerInspectMock = vi.fn();
 const useContainerStatsMock = vi.fn();
 const useEngineInfoMock = vi.fn();
 
@@ -23,7 +22,6 @@ const restartContainerMock = vi.fn();
 
 vi.mock("@/hooks/use-containers", () => ({
   useContainerDetails: (...args: unknown[]) => useContainerDetailsMock(...args),
-  useContainerInspect: (...args: unknown[]) => useContainerInspectMock(...args),
   useContainerStats: (...args: unknown[]) => useContainerStatsMock(...args),
   // The Stats tab accumulates its own polled history; the page-level fixtures cover the rest.
   useContainerStatsHistory: () => [],
@@ -104,13 +102,11 @@ const containerDetails = {
 
 describe("ContainerDetails route", () => {
   useContainerDetailsMock.mockName("useContainerDetails");
-  useContainerInspectMock.mockName("useContainerInspect");
   useContainerStatsMock.mockName("useContainerStats");
   useEngineInfoMock.mockName("useEngineInfo");
 
   beforeEach(() => {
     useContainerDetailsMock.mockReset();
-    useContainerInspectMock.mockReset();
     useContainerStatsMock.mockReset();
     useEngineInfoMock.mockReset();
     removeContainerMock.mockReset();
@@ -153,13 +149,6 @@ describe("ContainerDetails route", () => {
       data: undefined,
       error: null,
     });
-    useContainerInspectMock.mockReturnValue({
-      isLoading: true,
-      isPending: false,
-      isError: false,
-      data: undefined,
-      error: null,
-    });
     useContainerStatsMock.mockReturnValue({
       isLoading: true,
       isPending: false,
@@ -172,7 +161,6 @@ describe("ContainerDetails route", () => {
 
     expect(screen.getByText("Loading container details")).toBeInTheDocument();
     expect(useContainerDetailsMock).toHaveBeenCalledWith("container-123");
-    expect(useContainerInspectMock).not.toHaveBeenCalled();
     expect(useContainerStatsMock).not.toHaveBeenCalled();
   });
 
@@ -180,7 +168,6 @@ describe("ContainerDetails route", () => {
     useEngineInfoMock.mockReturnValue({ error: new Error("engine unavailable") });
     const pending = { isLoading: false, isPending: true, error: null };
     useContainerDetailsMock.mockReturnValue(pending);
-    useContainerInspectMock.mockReturnValue(pending);
     useContainerStatsMock.mockReturnValue(pending);
 
     renderDetailsRoute();
@@ -195,13 +182,6 @@ describe("ContainerDetails route", () => {
       isError: true,
       data: undefined,
       error: new Error("boom"),
-    });
-    useContainerInspectMock.mockReturnValue({
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      data: undefined,
-      error: null,
     });
     useContainerStatsMock.mockReturnValue({
       isLoading: false,
@@ -222,13 +202,6 @@ describe("ContainerDetails route", () => {
       isPending: false,
       isError: false,
       data: containerDetails,
-      error: null,
-    });
-    useContainerInspectMock.mockReturnValue({
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      data: containerDetails.inspect,
       error: null,
     });
     useContainerStatsMock.mockReturnValue({
@@ -269,13 +242,6 @@ describe("ContainerDetails route", () => {
       data: containerDetails,
       error: null,
     });
-    useContainerInspectMock.mockReturnValue({
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      data: containerDetails.inspect,
-      error: null,
-    });
     useContainerStatsMock.mockReturnValue({
       isLoading: false,
       isPending: false,
@@ -305,7 +271,6 @@ describe("ContainerDetails route", () => {
     // The detail queries are keyed per container and the container mutations do
     // not invalidate them, so the page refetches them itself after an action.
     const detailsRefetch = vi.fn();
-    const inspectRefetch = vi.fn();
     const loaded = (data: unknown, refetch: () => void) => ({
       isLoading: false,
       isPending: false,
@@ -316,12 +281,11 @@ describe("ContainerDetails route", () => {
     });
 
     useContainerDetailsMock.mockReturnValue(loaded(containerDetails, detailsRefetch));
-    useContainerInspectMock.mockReturnValue(loaded(containerDetails.inspect, inspectRefetch));
     useContainerStatsMock.mockReturnValue(loaded(containerDetails.stats, vi.fn()));
 
     renderDetailsRoute();
 
-    return { detailsRefetch, inspectRefetch };
+    return { detailsRefetch };
   }
 
   it("does not remove the container until the confirmation is accepted", async () => {
@@ -432,7 +396,6 @@ describe("ContainerDetails route", () => {
     const loaded = (data: unknown) => ({ isLoading: false, isPending: false, isError: false, data, error: null });
 
     useContainerDetailsMock.mockReturnValue(loaded(undefined));
-    useContainerInspectMock.mockReturnValue(loaded(undefined));
     useContainerStatsMock.mockReturnValue(loaded(undefined));
 
     renderDetailsRoute();

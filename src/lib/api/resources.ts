@@ -159,13 +159,6 @@ export function getContainerDetails(id: string, signal?: AbortSignal) {
   return apiRequest<ContainerDetails>(`/api/containers/${encodeURIComponent(id)}`, { auth: true, signal });
 }
 
-export function getContainerInspect(id: string, signal?: AbortSignal) {
-  return apiRequest<ContainerDetails["inspect"]>(`/api/containers/${encodeURIComponent(id)}/inspect`, {
-    auth: true,
-    signal,
-  });
-}
-
 export function getContainerStats(id: string, signal?: AbortSignal) {
   return apiRequest<ContainerDetails["stats"]>(`/api/containers/${encodeURIComponent(id)}/stats`, {
     auth: true,

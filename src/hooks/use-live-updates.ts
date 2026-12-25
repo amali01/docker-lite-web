@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { containerDetailsQueryKey, containerInspectQueryKey } from "@/hooks/use-containers";
+import { containerDetailsQueryKey } from "@/hooks/use-containers";
 import { outdateDiskUsage } from "@/hooks/use-disk-usage";
 import { attachStreamTicket, resolveStreamEndpoint } from "@/lib/api/client";
 import type { ResourceKind } from "@/lib/api/types";
@@ -36,7 +36,7 @@ export function useLiveUpdates(scope: string, enabled: boolean) {
       try {
         while (pending.size > 0 && !closed) {
           const keys: (readonly unknown[])[] = [...pending].map((kind) => [kind]);
-          if (pending.has("containers")) keys.push(containerDetailsQueryKey, containerInspectQueryKey);
+          if (pending.has("containers")) keys.push(containerDetailsQueryKey);
           pending.clear();
           await Promise.all(
             keys.map(async (queryKey) => {

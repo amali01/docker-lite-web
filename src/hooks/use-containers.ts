@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import type { ContainerStatsSample, ContainerSummary } from "@/lib/api/types";
 import {
   getContainerDetails,
-  getContainerInspect,
   getContainerStats,
   listContainers,
   removeComposeProject,
@@ -24,7 +23,6 @@ export const containersQueryKey = ["containers"] as const;
 // Prefixes: the full keys carry the engine id and container id, and TanStack
 // matches by prefix, so invalidating these covers every container's detail.
 export const containerDetailsQueryKey = ["container-details"] as const;
-export const containerInspectQueryKey = ["container-inspect"] as const;
 export const containerStatsQueryKey = ["container-stats"] as const;
 
 export function useContainers() {
@@ -76,17 +74,6 @@ export function useContainerDetails(containerId?: string) {
       }
       return performance.now() - cpuWait.current.since < CPU_PENDING_MAX_MS ? CPU_PENDING_REFETCH_MS : false;
     },
-  });
-}
-
-export function useContainerInspect(containerId?: string) {
-  const engineQuery = useEngineInfo();
-  const selectedEngineId = engineQuery.data?.selectedEngineId ?? null;
-
-  return useQuery({
-    queryKey: useTargetKey([...containerInspectQueryKey, selectedEngineId, containerId ?? null] as const),
-    queryFn: ({ signal }) => getContainerInspect(containerId ?? "", signal),
-    enabled: Boolean(selectedEngineId && containerId),
   });
 }
 
@@ -208,7 +195,7 @@ export function invalidateContainerQueries(queryClient: QueryClient, { removed =
   outdateDiskUsage(queryClient);
   return Promise.all([
     ...[containersQueryKey, engineQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-    ...[containerDetailsQueryKey, containerInspectQueryKey, containerStatsQueryKey].map((queryKey) =>
+    ...[containerDetailsQueryKey, containerStatsQueryKey].map((queryKey) =>
       queryClient.invalidateQueries({ queryKey, refetchType: removed ? "none" : "active" }),
     ),
   ]);
