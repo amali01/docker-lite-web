@@ -20,52 +20,28 @@ import type {
   NetworkSummary,
   PullImagePayload,
   RunContainerPayload,
-  SelectEnginePayload,
   UpdateEngineTargetPayload,
   VolumeSummary,
 } from "../../src/lib/api/types";
 import type {
   EngineTargetHealth,
-  EngineTargetHealthStatus,
   EngineTarget as PublicEngineTarget,
-  EngineTargetKind,
-  EngineTargetProfile,
-  EngineTargetProfileInput,
-  EngineTargetSource,
-  EngineTargetStoreState,
 } from "./engine-targets/types";
-import type { AuthConfig, AuthPathSecurityWarning } from "./auth/types";
 
 export type {
   ContainerLogsChunk,
   ContainerDetails,
-  ContainerInspectView,
   ContainerLabelEntry,
   ContainerMountSummary,
   ContainerPortBinding,
-  ContainerStatsSample,
   ContainerSummary,
   CreateEngineTargetPayload,
-  CreateNetworkPayload,
-  CreateVolumePayload,
-  EngineInfo,
   EngineTargetHealth,
-  EngineTargetHealthStatus,
-  EngineTargetKind,
-  EngineTargetProfile,
-  EngineTargetProfileInput,
-  EngineTargetSource,
-  EngineTargetStoreState,
   ImageSummary,
   NetworkSummary,
-  PullImagePayload,
-  RunContainerPayload,
-  SelectEnginePayload,
   TestEngineTargetPayload,
   UpdateEngineTargetPayload,
   VolumeSummary,
-  AuthConfig,
-  AuthPathSecurityWarning,
 };
 
 export type EngineTarget = PublicEngineTarget;
