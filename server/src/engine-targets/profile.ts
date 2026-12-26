@@ -1,20 +1,12 @@
 import type {
   EngineTarget,
   EngineTargetHealth,
-  EngineTargetKind,
   EngineTargetProfile,
   EngineTargetProfileInput,
   EngineTargetSource,
 } from "./types";
 
-/**
- * Single home for the EngineTargetProfile shape: per-kind construction, the
- * endpoint string, availability, and the public (redacted) projection. Before
- * this module the three-kind (local | ssh | tcpTls) branching was re-enumerated
- * across the store's two normalize functions and its endpoint/availability
- * helpers; adding a field to one kind meant editing several near-identical
- * blocks. Callers now build and project profiles through this one seam.
- */
+/** Builds and projects EngineTargetProfile: per-kind construction, endpoint, availability, redacted public view. */
 
 export interface ProfileMeta {
   id: string;
@@ -83,17 +75,8 @@ export function buildProfile(input: EngineTargetProfileInput, meta: ProfileMeta)
 }
 
 /**
- * Redact credential paths from a health/diagnostic message. Raw errors from a
- * failed key-file or certificate read include the credential path; those
- * messages get persisted onto a target profile and returned by
- * GET /api/engine/targets, so the path must be stripped before it is stored or
- * projected.
- *
- * Redaction is primarily VALUE-BASED: the exact configured path strings are
- * removed literally, which is format-agnostic (absolute, relative, spaces,
- * percent-encoding all match). A generic absolute-path regex runs afterward as
- * a fallback for stray OS paths not in the known set. Never classify on the
- * sanitized value — classification must run on the raw error message.
+ * Strips credential paths from health messages before they are stored or returned. Matches the exact configured
+ * paths first, then a generic absolute-path regex. Classify on the raw message, never on this output.
  */
 export function sanitizeHealthMessage(message: string, secretPaths: Array<string | null | undefined> = []): string {
   let result = message;
@@ -155,14 +138,8 @@ export function isAvailable(profile: EngineTargetProfile): boolean {
 }
 
 /**
- * The public projection is a strict allowlist: it names every field that may
- * cross the API seam and rebuilds each one explicitly, so credential material
- * — the raw `connection` object, ssh auth details, and the tls/ssh cert/key
- * file paths — is never carried along. `endpoint` is a deliberate human-
- * readable summary the Settings UI displays (`unix://<socket>`,
- * `ssh://user@host`, `tcp://host:port`); it intentionally names the socket
- * path / host / username but never any secret path or key. Keep this as an
- * allowlist rebuild — do not switch to a clone-then-delete strategy.
+ * Allowlist rebuild, so no credential field or key path leaves the server. Keep it that way: do not switch to
+ * clone-then-delete. `endpoint` is the human-readable summary the Settings UI shows.
  */
 export function toPublicTarget(profile: EngineTargetProfile, activeTargetId: string | null): EngineTarget {
   return {
@@ -171,8 +148,8 @@ export function toPublicTarget(profile: EngineTargetProfile, activeTargetId: str
     endpoint: getEndpoint(profile),
     active: profile.id === activeTargetId,
     available: isAvailable(profile),
-    kind: profile.kind as EngineTargetKind,
-    source: profile.source as EngineTargetSource,
+    kind: profile.kind,
+    source: profile.source,
     lastHealth: profile.lastHealth
       ? {
           status: profile.lastHealth.status,

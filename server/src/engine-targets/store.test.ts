@@ -35,6 +35,27 @@ function createBuiltinTargets(): EngineTargetProfileInput[] {
   ];
 }
 
+const prodSsh: EngineTargetProfileInput = {
+  id: "prod-ssh",
+  label: "Prod Server",
+  kind: "ssh",
+  connection: {
+    host: "prod.example.internal",
+    port: 22,
+  },
+  ssh: {
+    username: "ops",
+    authMode: "agent",
+    keyPath: "/secure/id_ed25519",
+    knownHostsPath: "/secure/known_hosts",
+    dockerHostOverride: null,
+  },
+};
+
+function openStore(filePath: string) {
+  return new EngineTargetStore({ filePath, builtInTargets: createBuiltinTargets(), now: () => fixedNow });
+}
+
 async function createStore() {
   const dir = await mkdtemp(join(tmpdir(), "docklite-engine-targets-"));
   const filePath = join(dir, "engine-targets.json");
@@ -42,11 +63,7 @@ async function createStore() {
   return {
     dir,
     filePath,
-    store: new EngineTargetStore({
-      filePath,
-      builtInTargets: createBuiltinTargets(),
-      now: () => fixedNow,
-    }),
+    store: openStore(filePath),
   };
 }
 
@@ -125,114 +142,11 @@ describe("EngineTargetStore", () => {
     );
   });
 
-  it("migrates legacy stores so desktop becomes a saved target while system stays default", async () => {
-    const { dir, filePath } = await createStore();
-    tmpDirs.push(dir);
-
-    await writeFile(
-      filePath,
-      JSON.stringify(
-        {
-          activeTargetId: "system",
-          savedTargets: [],
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
-
-    const store = new EngineTargetStore({
-      filePath,
-      builtInTargets: createBuiltinTargets(),
-      now: () => fixedNow,
-    });
-
-    const targets = await store.listTargets();
-    const desktopTarget = targets.find((target) => target.id === "desktop-linux");
-    const systemTarget = targets.find((target) => target.id === "system");
-
-    expect(systemTarget?.active).toBe(true);
-    expect(systemTarget?.source).toBe("builtin");
-    expect(desktopTarget).toEqual(
-      expect.objectContaining({
-        id: "desktop-linux",
-        source: "saved",
-        available: true,
-      }),
-    );
-
-    const raw = JSON.parse(await readFile(filePath, "utf8")) as {
-      version: number;
-      savedTargets: Array<{ id: string; source: string }>;
-    };
-    expect(raw.version).toBe(2);
-    expect(raw.savedTargets).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "desktop-linux",
-          source: "saved",
-        }),
-      ]),
-    );
-  });
-
-  it("resets legacy desktop-linux selection back to system docker", async () => {
-    const { dir, filePath } = await createStore();
-    tmpDirs.push(dir);
-
-    await writeFile(
-      filePath,
-      JSON.stringify(
-        {
-          activeTargetId: "desktop-linux",
-          savedTargets: [],
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
-
-    const store = new EngineTargetStore({
-      filePath,
-      builtInTargets: createBuiltinTargets(),
-      now: () => fixedNow,
-    });
-
-    const targets = await store.listTargets();
-    const activeTarget = targets.find((target) => target.active);
-
-    expect(activeTarget?.id).toBe("system");
-
-    const raw = JSON.parse(await readFile(filePath, "utf8")) as {
-      version: number;
-      activeTargetId: string;
-    };
-    expect(raw.version).toBe(2);
-    expect(raw.activeTargetId).toBe("system");
-  });
-
   it("persists saved SSH and TLS targets", async () => {
     const { dir, filePath, store } = await createStore();
     tmpDirs.push(dir);
 
-    await store.saveTarget({
-      id: "prod-ssh",
-      label: "Prod Server",
-      kind: "ssh",
-      connection: {
-        host: "prod.example.internal",
-        port: 22,
-      },
-      ssh: {
-        username: "ops",
-        authMode: "agent",
-        keyPath: "/secure/id_ed25519",
-        knownHostsPath: "/secure/known_hosts",
-        dockerHostOverride: null,
-      },
-    });
+    await store.saveTarget(prodSsh);
 
     await store.saveTarget({
       id: "staging-tls",
@@ -256,6 +170,7 @@ describe("EngineTargetStore", () => {
       savedTargets: unknown[];
     };
 
+    expect(raw).toHaveProperty("version", 2);
     expect(raw.activeTargetId).toBe("system");
     expect(raw.savedTargets).toHaveLength(3);
     expect(raw.savedTargets).toEqual(
@@ -281,11 +196,7 @@ describe("EngineTargetStore", () => {
       ]),
     );
 
-    const reloaded = new EngineTargetStore({
-      filePath,
-      builtInTargets: createBuiltinTargets(),
-      now: () => fixedNow,
-    });
+    const reloaded = openStore(filePath);
     const targets = await reloaded.listTargets();
 
     expect(targets.some((target) => target.id === "prod-ssh")).toBe(true);
@@ -296,22 +207,7 @@ describe("EngineTargetStore", () => {
     const { dir, store } = await createStore();
     tmpDirs.push(dir);
 
-    await store.saveTarget({
-      id: "prod-ssh",
-      label: "Prod Server",
-      kind: "ssh",
-      connection: {
-        host: "prod.example.internal",
-        port: 22,
-      },
-      ssh: {
-        username: "ops",
-        authMode: "agent",
-        keyPath: "/secure/id_ed25519",
-        knownHostsPath: "/secure/known_hosts",
-        dockerHostOverride: null,
-      },
-    });
+    await store.saveTarget(prodSsh);
 
     const targets = await store.listTargets();
     const target = targets.find((item) => item.id === "prod-ssh");
@@ -338,30 +234,11 @@ describe("EngineTargetStore", () => {
     const { dir, filePath, store } = await createStore();
     tmpDirs.push(dir);
 
-    await store.saveTarget({
-      id: "prod-ssh",
-      label: "Prod Server",
-      kind: "ssh",
-      connection: {
-        host: "prod.example.internal",
-        port: 22,
-      },
-      ssh: {
-        username: "ops",
-        authMode: "agent",
-        keyPath: "/secure/id_ed25519",
-        knownHostsPath: "/secure/known_hosts",
-        dockerHostOverride: null,
-      },
-    });
+    await store.saveTarget(prodSsh);
 
     await store.selectTarget("prod-ssh");
 
-    const reloaded = new EngineTargetStore({
-      filePath,
-      builtInTargets: createBuiltinTargets(),
-      now: () => fixedNow,
-    });
+    const reloaded = openStore(filePath);
     const targets = await reloaded.listTargets();
     const activeTarget = targets.find((target) => target.active);
 
@@ -377,22 +254,7 @@ describe("EngineTargetStore", () => {
     const { dir, filePath, store } = await createStore();
     tmpDirs.push(dir);
 
-    await store.saveTarget({
-      id: "prod-ssh",
-      label: "Prod Server",
-      kind: "ssh",
-      connection: {
-        host: "prod.example.internal",
-        port: 22,
-      },
-      ssh: {
-        username: "ops",
-        authMode: "agent",
-        keyPath: "/secure/id_ed25519",
-        knownHostsPath: "/secure/known_hosts",
-        dockerHostOverride: null,
-      },
-    });
+    await store.saveTarget(prodSsh);
 
     await store.deleteTarget("prod-ssh");
 
@@ -461,7 +323,7 @@ describe("EngineTargetStore", () => {
     const readFileMock = vi.mocked(fsPromises.readFile);
     readFileMock.mockClear();
 
-    await Promise.all([store.listTargets(), store.getSavedTargets(), store.getActiveTargetProfile()]);
+    await Promise.all([store.listTargets(), store.getActiveTargetProfile()]);
 
     expect(readFileMock).toHaveBeenCalledTimes(1);
   });

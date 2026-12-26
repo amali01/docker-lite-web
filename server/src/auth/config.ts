@@ -8,9 +8,9 @@ import type { AuthConfig, AuthPathSecurityWarning } from "./types";
 
 export const DEFAULT_ADMIN_USERNAME = "admin";
 export const DEFAULT_ADMIN_PASSWORD = "admin";
-export const DEFAULT_AUTH_JWT_SECRET_ENV_KEY = "DOCKLITE_AUTH_JWT_SECRET";
+const DEFAULT_AUTH_JWT_SECRET_ENV_KEY = "DOCKLITE_AUTH_JWT_SECRET";
 
-export interface AuthConfigStoreOptions {
+interface AuthConfigStoreOptions {
   filePath?: string;
   now?: () => string;
   env?: NodeJS.ProcessEnv;
@@ -81,7 +81,7 @@ function parseAuthConfig(contents: string, filePath: string): AuthConfig {
   return parsed.data;
 }
 
-export function getDefaultAuthConfigPath() {
+function getDefaultAuthConfigPath() {
   return process.env.DOCKLITE_AUTH_CONFIG_PATH ?? join(process.cwd(), "server", "data", "auth-config.json");
 }
 
@@ -184,11 +184,7 @@ export class AuthConfigStore {
       // Only true when the seeded password really is the built-in default —
       // an operator-supplied DOCKLITE_ADMIN_PASSWORD is not "default".
       defaultCredentialsActive: adminPassword === DEFAULT_ADMIN_PASSWORD,
-      // DockLite ships as a local desktop app: a fresh install skips the login
-      // wall for zero-friction access. This is honored only on a loopback bind
-      // (see runtime `allowAuthBypass`); a network-exposed instance still
-      // requires login regardless of this value. Existing configs keep their
-      // persisted setting — the `read()` migration stays fail-closed.
+      // Fresh installs skip login for local use. Honored only on a loopback bind (runtime allowAuthBypass).
       loginRequired: false,
       updatedAt: this.now(),
     };

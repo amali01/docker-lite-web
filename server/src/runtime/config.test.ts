@@ -9,7 +9,6 @@ describe("runtime config", () => {
   it("defaults to a local-only http runtime", () => {
     const config = getRuntimeConfig();
 
-    expect(config.remoteModeEnabled).toBe(false);
     expect(config.host).toBe("127.0.0.1");
     expect(config.sameOriginMode).toBe(false);
     expect(config.staticDir).toBeNull();
@@ -44,7 +43,6 @@ describe("runtime config", () => {
 
     const config = getRuntimeConfig();
 
-    expect(config.remoteModeEnabled).toBe(true);
     expect(config.sameOriginMode).toBe(true);
     expect(config.host).toBe("0.0.0.0");
     expect(config.staticDir).toContain("/dist");

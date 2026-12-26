@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { AuthConfig } from "./types";
 
-export const AUTH_TOKEN_TTL_SECONDS = 60 * 60 * 12;
+const AUTH_TOKEN_TTL_SECONDS = 60 * 60 * 12;
 
 interface AuthTokenPayload {
   sub: "docklite-admin";
@@ -11,7 +11,7 @@ interface AuthTokenPayload {
   exp: number;
 }
 
-export interface VerifiedAuthToken {
+interface VerifiedAuthToken {
   username: string;
   expiresAt: string;
 }

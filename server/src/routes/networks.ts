@@ -10,32 +10,20 @@ const createNetworkSchema = z.object({
 export function createNetworksRouter(resolveBackend: BackendResolver) {
   const router = Router();
 
-  router.get("/", async (request, response, next) => {
-    try {
-      const backend = await resolveBackend(request.get("X-DockLite-Engine"));
-      response.json(await backend.listNetworks());
-    } catch (error) {
-      next(error);
-    }
+  router.get("/", async (request, response) => {
+    const backend = await resolveBackend(request.get("X-DockLite-Engine"));
+    response.json(await backend.listNetworks());
   });
 
-  router.post("/", async (request, response, next) => {
-    try {
-      const backend = await resolveBackend(request.get("X-DockLite-Engine"));
-      response.status(201).json(await backend.createNetwork(createNetworkSchema.parse(request.body)));
-    } catch (error) {
-      next(error);
-    }
+  router.post("/", async (request, response) => {
+    const backend = await resolveBackend(request.get("X-DockLite-Engine"));
+    response.status(201).json(await backend.createNetwork(createNetworkSchema.parse(request.body)));
   });
 
-  router.delete("/:id", async (request, response, next) => {
-    try {
-      const backend = await resolveBackend(request.get("X-DockLite-Engine"));
-      await backend.removeNetwork(decodeURIComponent(request.params.id));
-      response.status(204).send();
-    } catch (error) {
-      next(error);
-    }
+  router.delete("/:id", async (request, response) => {
+    const backend = await resolveBackend(request.get("X-DockLite-Engine"));
+    await backend.removeNetwork(decodeURIComponent(request.params.id));
+    response.status(204).send();
   });
 
   return router;

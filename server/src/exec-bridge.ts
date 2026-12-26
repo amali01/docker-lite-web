@@ -20,7 +20,7 @@ function rawDataToBuffer(data: RawData) {
 
 export function bridgeExec(ws: WebSocket, { stream, exec }: ExecSession) {
   ws.on("message", (msg: RawData) => {
-    const text = typeof msg === "string" ? msg : rawDataToBuffer(msg).toString("utf8");
+    const text = rawDataToBuffer(msg).toString("utf8");
 
     if (text) {
       try {

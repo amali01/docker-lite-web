@@ -20,13 +20,7 @@ import {
   createMockBackend,
 } from "./docker/client";
 
-/**
- * The deep half of engine management: owns engine target profiles, backend
- * selection/health, and resolving the currently-active DockerBackend. The
- * /api/engine routes talk to it directly (target lifecycle + getEngineInfo);
- * resource routes cross a per-request BackendResolver that calls
- * getActiveBackend(), so a target switch takes effect on the next request.
- */
+/** Owns engine target profiles, backend selection and the active DockerBackend. */
 
 type EngineTargetConfig = {
   id: string;
@@ -46,21 +40,15 @@ async function isSocketAvailable(socketPath: string) {
   }
 }
 
-function uniqueTargets(targets: EngineTargetConfig[]) {
-  return targets.filter(
-    (target, index, all) => all.findIndex((item) => item.socketPath === target.socketPath) === index,
-  );
-}
-
 export function getDefaultEngineTargets(): EngineTargetConfig[] {
-  return uniqueTargets([
+  return [
     {
       id: "system",
       label: "System Docker",
       socketPath: process.env.DOCKLITE_SYSTEM_DOCKER_SOCKET ?? "/var/run/docker.sock",
       adapter: process.env.DOCKLITE_ADAPTER === "mock" ? "mock" : "real",
     },
-  ]);
+  ];
 }
 
 export class EngineManager {
@@ -102,14 +90,8 @@ export class EngineManager {
    * missing TLS cert file, a corrupt engine-targets.json - would otherwise be
    * an unhandled rejection under Node's default `--unhandled-rejections=throw`
    * and crash the whole process. Attaching a no-op `.catch` here marks the
-   * promise as observed without swallowing the error: `this.backendPromise`
-   * is unchanged, so a later `await this.getActiveBackend()` still rejects
-   * with the real error.
-   *
-   * A rejected promise is left cached rather than cleared/retried: the
-   * broken target stays broken until an explicit selectTarget/updateTarget/
-   * deleteTarget call replaces backendPromise, instead of every subsequent
-   * request silently retrying (and re-failing) against the same bad config.
+   * promise as observed without swallowing the error. A rejected promise stays cached until selectTarget,
+   * updateTarget or deleteTarget replaces it, so a bad config is not retried on every request.
    */
   private observeBackend(promise: Promise<DockerBackend>) {
     this.monitors?.close();

@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 
 const MAX_BACKLOG_BYTES = 1024 * 1024;
 
-export interface EventStream {
+interface EventStream {
   send(event: string, data: unknown): void;
   /** Ends the response; the browser then reconnects. */
   close(): void;
@@ -29,10 +29,7 @@ export async function openEventStream(
   let heartbeat: NodeJS.Timeout | null = null;
   let unsubscribe: (() => void) | null = null;
 
-  // Registered before the subscribe await below: if the client aborts
-  // while we're still waiting on the backend, this still fires and tears
-  // down whatever has been set up so far.
-  // `drop` destroys instead of ending: end() would wait to flush a backlog the peer never reads.
+  // Fires even if the client aborts during the subscribe await below. `drop` destroys rather than ends: end() waits to flush a backlog the peer never reads.
   const cleanup = (drop = false) => {
     if (cleaned) return;
     cleaned = true;
@@ -67,10 +64,7 @@ export async function openEventStream(
     return;
   }
 
-  // The client may have already aborted while the await above was in
-  // flight (the "close" event fires only once, before this code resumes)
-  // or the socket may already be gone without the event having fired yet.
-  // Either way, the subscription and heartbeat below must not outlive it.
+  // The client may have aborted during the await above, so the subscription and heartbeat must not outlive it.
   if (cleaned || request.destroyed) {
     subscribed();
     return;

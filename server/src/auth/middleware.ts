@@ -7,7 +7,7 @@ import { createStreamTicketStore, type StreamTicketStore } from "./stream-ticket
 import { createAuthToken, verifyAuthToken } from "./token";
 import type { AuthConfig } from "./types";
 
-export interface DockLiteAuthOptions {
+interface DockLiteAuthOptions {
   configStore?: AuthConfigStore;
   // Whether a persisted `loginRequired: false` may actually disable auth. Only
   // true on a loopback-bound server. Defaults false so auth is never bypassed
@@ -19,14 +19,13 @@ export interface DockLiteAuthOptions {
 // is no token, so it never expires. Kept out of Date/now to stay deterministic.
 const NEVER_EXPIRES = "9999-12-31T23:59:59.000Z";
 
-export interface AuthIdentity {
+interface AuthIdentity {
   username: string;
   expiresAt: string;
 }
 
-export interface ResolvedAuthRequest {
+interface ResolvedAuthRequest {
   config: AuthConfig;
-  token: string | null;
   identity: AuthIdentity | null;
 }
 
@@ -145,14 +144,10 @@ export class DockLiteAuth {
 
   requireAuth(): RequestHandler {
     return async (request, _response, next) => {
-      try {
-        const resolved = await this.resolveExpressRequest(request);
-        this.assertResolvedRequest(resolved);
-        request.dockliteAuth = resolved;
-        next();
-      } catch (error) {
-        next(error);
-      }
+      const resolved = await this.resolveExpressRequest(request);
+      this.assertResolvedRequest(resolved);
+      request.dockliteAuth = resolved;
+      next();
     };
   }
 
@@ -184,7 +179,6 @@ export class DockLiteAuth {
     if (this.isAuthBypassed(config)) {
       return {
         config,
-        token,
         identity: { username: config.adminUsername, expiresAt: NEVER_EXPIRES },
       };
     }
@@ -198,7 +192,6 @@ export class DockLiteAuth {
 
     return {
       config,
-      token,
       identity,
     };
   }

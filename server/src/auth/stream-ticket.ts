@@ -5,12 +5,12 @@ import { randomBytes } from "node:crypto";
 // it — and it is single-use, so it is usually already spent as well.
 export const STREAM_TICKET_TTL_MS = 30_000;
 
-export interface StreamTicketClaims {
+interface StreamTicketClaims {
   username: string;
   authVersion: number;
 }
 
-export interface RedeemedStreamTicket extends StreamTicketClaims {
+interface RedeemedStreamTicket extends StreamTicketClaims {
   expiresAt: string;
 }
 
@@ -19,11 +19,8 @@ interface StoredStreamTicket extends StreamTicketClaims {
 }
 
 /**
- * Single-use, short-lived credentials for the two transports that cannot send
- * an Authorization header (EventSource and WebSocket). The client mints one
- * over an ordinary authenticated request and spends it opening the stream, so
- * the long-lived bearer token never appears in a URL — and therefore never in
- * an access log, a proxy log, or browser history.
+ * Single-use, short-lived stand-ins for the bearer token on EventSource and WebSocket, so the token never lands
+ * in a URL, log or history.
  *
  * ponytail: in-memory Map, single process only. Tickets are not shared between
  * instances and are all forgotten on restart (a client simply mints another).

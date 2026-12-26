@@ -6,7 +6,7 @@ type Totals<Item> = { TotalCount?: number; TotalSize?: number; Reclaimable?: num
 type ContainerItem = { Id: string; State?: string; SizeRw?: number };
 type VolumeItem = { Name: string; UsageData?: { Size: number; RefCount: number } | null };
 
-export type DiskUsageResponse = {
+type DiskUsageResponse = {
   ImageUsage?: Totals<unknown>;
   ContainerUsage?: Totals<ContainerItem>;
   VolumeUsage?: Totals<VolumeItem>;

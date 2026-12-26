@@ -29,10 +29,8 @@ interface LoginAttempts {
 }
 
 /**
- * Windowed per-IP cap on failed logins: argon2 alone is not a brute-force
- * barrier once DOCKLITE_REMOTE_ENABLED is on. A successful login clears the
- * counter, and the window always expires, so the only admin is never locked
- * out permanently.
+ * Windowed per-IP cap on failed logins, since argon2 alone is no barrier once remote access is on. The window
+ * always expires, so the only admin is never locked out for good.
  *
  * ponytail: in-memory Map — single process only, and it forgets everything on
  * restart. Move to a shared store (Redis/SQLite) if DockLite ever runs more
@@ -106,12 +104,8 @@ export function createAuthRouter(auth: DockLiteAuth) {
   const router = Router();
   const loginThrottle = createLoginThrottle();
 
-  router.get("/session", async (request, response, next) => {
-    try {
-      response.json(await auth.buildSessionState(await auth.resolveExpressRequest(request)));
-    } catch (error) {
-      next(error);
-    }
+  router.get("/session", async (request, response) => {
+    response.json(await auth.buildSessionState(await auth.resolveExpressRequest(request)));
   });
 
   router.post("/login", async (request, response, next) => {
@@ -171,67 +165,51 @@ export function createAuthRouter(auth: DockLiteAuth) {
   // EventSource and WebSocket cannot send an Authorization header, so a stream
   // is opened with a ticket from here instead of with the bearer token. One
   // ticket per connection attempt — reconnects must come back for a new one.
-  router.post("/stream-ticket", auth.requireAuth(), async (request, response, next) => {
-    try {
-      const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
-      response.json(auth.issueStreamTicket(resolved.config));
-    } catch (error) {
-      next(error);
-    }
+  router.post("/stream-ticket", auth.requireAuth(), async (request, response) => {
+    const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
+    response.json(auth.issueStreamTicket(resolved.config));
   });
 
-  router.get("/config", auth.requireAuth(), async (request, response, next) => {
-    try {
-      const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
-      response.json(auth.getConfigView(resolved.config));
-    } catch (error) {
-      next(error);
-    }
+  router.get("/config", auth.requireAuth(), async (request, response) => {
+    const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
+    response.json(auth.getConfigView(resolved.config));
   });
 
-  router.post("/credentials", auth.requireAuth(), async (request, response, next) => {
-    try {
-      const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
-      const payload = updateCredentialsSchema.parse(request.body);
-      const nextConfig = await auth.configStore.write({
-        ...resolved.config,
-        adminUsername: payload.username.trim(),
-        adminPasswordHash: await hashPassword(payload.password),
-        authVersion: resolved.config.authVersion + 1,
-        defaultCredentialsActive: false,
-      });
+  router.post("/credentials", auth.requireAuth(), async (request, response) => {
+    const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
+    const payload = updateCredentialsSchema.parse(request.body);
+    const nextConfig = await auth.configStore.write({
+      ...resolved.config,
+      adminUsername: payload.username.trim(),
+      adminPasswordHash: await hashPassword(payload.password),
+      authVersion: resolved.config.authVersion + 1,
+      defaultCredentialsActive: false,
+    });
 
-      response.json(auth.issueAuthResponse(nextConfig));
-    } catch (error) {
-      next(error);
-    }
+    response.json(auth.issueAuthResponse(nextConfig));
   });
 
-  router.post("/login-required", auth.requireAuth(), async (request, response, next) => {
-    try {
-      const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
-      const { required } = loginRequiredSchema.parse(request.body);
+  router.post("/login-required", auth.requireAuth(), async (request, response) => {
+    const resolved = request.dockliteAuth ?? await auth.resolveExpressRequest(request);
+    const { required } = loginRequiredSchema.parse(request.body);
 
-      if (!required && !auth.allowAuthBypass) {
-        throw new BackendError(
-          400,
-          "login_required_locked",
-          "Login can't be disabled while DockLite is reachable over the network.",
-        );
-      }
-
-      const nextConfig = await auth.configStore.write({
-        ...resolved.config,
-        loginRequired: required,
-        // Re-enabling login revokes every existing token so a fresh sign-in is
-        // required; disabling leaves tokens alone (bypass is active anyway).
-        authVersion: required ? resolved.config.authVersion + 1 : resolved.config.authVersion,
-      });
-
-      response.json(auth.getConfigView(nextConfig));
-    } catch (error) {
-      next(error);
+    if (!required && !auth.allowAuthBypass) {
+      throw new BackendError(
+        400,
+        "login_required_locked",
+        "Login can't be disabled while DockLite is reachable over the network.",
+      );
     }
+
+    const nextConfig = await auth.configStore.write({
+      ...resolved.config,
+      loginRequired: required,
+      // Re-enabling login revokes every existing token so a fresh sign-in is
+      // required; disabling leaves tokens alone (bypass is active anyway).
+      authVersion: required ? resolved.config.authVersion + 1 : resolved.config.authVersion,
+    });
+
+    response.json(auth.getConfigView(nextConfig));
   });
 
   return router;

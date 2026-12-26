@@ -24,7 +24,7 @@ type DockerInfoClient = {
   info(): Promise<unknown>;
 };
 
-export type ConnectionTestCode =
+type ConnectionTestCode =
   | "connected"
   | "missing_tls_material"
   | "tls_validation_failed"
@@ -38,12 +38,12 @@ export type ConnectionTestCode =
   | "ssh_hostname_not_found"
   | "unsupported_ssh_configuration";
 
-export interface ConnectionTestResult {
+interface ConnectionTestResult {
   code: ConnectionTestCode;
   health: EngineTargetHealth;
 }
 
-export interface ConnectionTestDependencies {
+interface ConnectionTestDependencies {
   readFile?: ReadFileLike;
   createDockerClient?: (options: DockerConnectionOptions) => DockerInfoClient;
   sshAgentPath?: string;
@@ -343,19 +343,16 @@ function normalizeTcpTlsTarget(input: unknown): TcpTlsTargetShape {
   };
 }
 
+function unhealthy(code: ConnectionTestCode, message: string, checkedAt: string): ConnectionTestResult {
+  return { code, health: { status: "unhealthy", message, checkedAt } };
+}
+
 function classifyTimeout(error: unknown, checkedAt: string): ConnectionTestResult | null {
   if (!(error instanceof ConnectionTimeoutError)) {
     return null;
   }
 
-  return {
-    code: "connection_timeout",
-    health: {
-      status: "unhealthy",
-      message: error.message,
-      checkedAt,
-    },
-  };
+  return unhealthy("connection_timeout", error.message, checkedAt);
 }
 
 function classifyTcpTlsFailure(error: unknown, checkedAt: string): ConnectionTestResult {
@@ -369,59 +366,24 @@ function classifyTcpTlsFailure(error: unknown, checkedAt: string): ConnectionTes
 
   if (error instanceof BackendError) {
     if (error.code === INSECURE_TCP_CODE) {
-      return {
-        code: INSECURE_TCP_CODE,
-        health: {
-          status: "unhealthy",
-          message,
-          checkedAt,
-        },
-      };
+      return unhealthy(INSECURE_TCP_CODE, message, checkedAt);
     }
 
-    return {
-      code: "missing_tls_material",
-      health: {
-        status: "unhealthy",
-        message,
-        checkedAt,
-      },
-    };
+    return unhealthy("missing_tls_material", message, checkedAt);
   }
 
   if (
     typeof errorCode === "string" &&
     ["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ETIMEDOUT", "ECONNRESET"].includes(errorCode)
   ) {
-    return {
-      code: "docker_unavailable",
-      health: {
-        status: "unhealthy",
-        message,
-        checkedAt,
-      },
-    };
+    return unhealthy("docker_unavailable", message, checkedAt);
   }
 
   if (/certificate|altnames|hostname\/ip|self signed|unable to verify/i.test(message)) {
-    return {
-      code: "tls_validation_failed",
-      health: {
-        status: "unhealthy",
-        message,
-        checkedAt,
-      },
-    };
+    return unhealthy("tls_validation_failed", message, checkedAt);
   }
 
-  return {
-    code: "invalid_profile",
-    health: {
-      status: "unhealthy",
-      message,
-      checkedAt,
-    },
-  };
+  return unhealthy("invalid_profile", message, checkedAt);
 }
 
 function normalizeSshTarget(input: unknown): SshTargetShape {
@@ -468,51 +430,23 @@ function classifySshFailure(error: unknown, checkedAt: string): ConnectionTestRe
   const errorCode = (error as { code?: unknown })?.code;
 
   if (error instanceof BackendError) {
-    return {
-      code: "unsupported_ssh_configuration",
-      health: {
-        status: "unhealthy",
-        message,
-        checkedAt,
-      },
-    };
+    return unhealthy("unsupported_ssh_configuration", message, checkedAt);
   }
 
   // Before the login check below: "permission denied" here is about the remote Docker socket.
   if (error instanceof RemoteCommandError) {
-    return { code: "ssh_remote_command_failed", health: { status: "unhealthy", message, checkedAt } };
+    return unhealthy("ssh_remote_command_failed", message, checkedAt);
   }
 
   if (errorCode === "ENOTFOUND") {
-    return {
-      code: "ssh_hostname_not_found",
-      health: {
-        status: "unhealthy",
-        message,
-        checkedAt,
-      },
-    };
+    return unhealthy("ssh_hostname_not_found", message, checkedAt);
   }
 
   if (/authentication methods failed|permission denied|all configured authentication methods failed/i.test(message)) {
-    return {
-      code: "ssh_auth_failed",
-      health: {
-        status: "unhealthy",
-        message,
-        checkedAt,
-      },
-    };
+    return unhealthy("ssh_auth_failed", message, checkedAt);
   }
 
-  return {
-    code: "docker_unavailable",
-    health: {
-      status: "unhealthy",
-      message,
-      checkedAt,
-    },
-  };
+  return unhealthy("docker_unavailable", message, checkedAt);
 }
 
 export async function createTcpTlsDockerConnectionConfig(
@@ -735,7 +669,7 @@ export async function testSshConnection(
     // A refused host key surfaces from ssh2 as an opaque transport error; report
     // the reason our verifier recorded instead.
     const result: ConnectionTestResult = hostKeyFailure
-      ? { code: "ssh_host_key_rejected", health: { status: "unhealthy", message: hostKeyFailure, checkedAt } }
+      ? unhealthy("ssh_host_key_rejected", hostKeyFailure, checkedAt)
       : classifySshFailure(error, checkedAt);
 
     return withNormalizedFailure(withSanitizedHealth(result, secretPaths), logFailure);

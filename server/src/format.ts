@@ -1,19 +1,3 @@
-export function formatBytes(value?: number | null) {
-  if (value == null || Number.isNaN(value)) {
-    return null;
-  }
-
-  if (value === 0) {
-    return "0 B";
-  }
-
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
-  const size = value / 1024 ** exponent;
-
-  return `${size.toFixed(size >= 10 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
-}
-
 export function formatPercentage(value?: number | null) {
   if (value == null || Number.isNaN(value)) {
     return null;
@@ -31,7 +15,7 @@ export function formatUnixDate(timestampSeconds?: number) {
 }
 
 export function formatPorts(ports: Array<{ IP?: string; PublicPort?: number; PrivatePort?: number; Type?: string }> | undefined) {
-  if (!ports || ports.length === 0) {
+  if (!ports) {
     return "";
   }
 

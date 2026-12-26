@@ -1,10 +1,9 @@
 import { resolve } from "node:path";
 import { BackendError } from "../types";
 
-export interface DockLiteRuntimeConfig {
+interface DockLiteRuntimeConfig {
   host: string;
   port: number;
-  remoteModeEnabled: boolean;
   sameOriginMode: boolean;
   staticDir: string | null;
   // Auth bypass (disable-login) is honored only when the server is bound to a
@@ -51,7 +50,6 @@ export function getRuntimeConfig(): DockLiteRuntimeConfig {
   return {
     host,
     port,
-    remoteModeEnabled,
     sameOriginMode: remoteModeEnabled,
     staticDir,
     allowAuthBypass: isLoopbackHost(host),

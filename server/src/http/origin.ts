@@ -12,16 +12,8 @@ export function isLoopbackOrigin(origin?: string) {
 }
 
 /**
- * Trust gate for state-changing requests, including the WebSocket upgrade.
- * CORS does not cover either case: WebSockets are exempt from it entirely, and
- * a body-less POST is a "simple" request that crosses origins with no preflight.
- *
- * Accepted when:
- *  - Origin is absent — browsers always send it on POST and on a WS handshake,
- *    so this is a non-browser client (curl), which is not a CSRF vector.
- *  - Origin's host:port equals the request's own Host — this is what keeps
- *    remote/sameOriginMode working, where the legitimate origin is the LAN IP.
- *  - Origin is loopback — the split-port dev setup.
+ * Trust gate for state-changing requests and the WebSocket upgrade, which CORS does not cover. Accepts a missing
+ * Origin (non-browser client), an Origin matching the request Host (remote/sameOriginMode), or a loopback Origin.
  */
 export function isTrustedOrigin(origin?: string, host?: string) {
   if (!origin) {

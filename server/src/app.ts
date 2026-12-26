@@ -19,7 +19,7 @@ import { isLoopbackOrigin, requireTrustedOrigin } from "./http/origin";
 import { requestLog } from "./http/request-log";
 import { createClientErrorsRouter } from "./routes/client-errors";
 
-export interface CreateAppOptions {
+interface CreateAppOptions {
   auth?: DockLiteAuth;
   sameOriginMode?: boolean;
   staticDir?: string | null;
@@ -82,9 +82,7 @@ export function createApp(engine: EngineManager, options: CreateAppOptions = {})
   });
 
   const staticDir = options.staticDir ? resolve(options.staticDir) : null;
-  const indexHtmlPath = staticDir ? resolve(staticDir, "index.html") : null;
-
-  if (sameOriginMode && staticDir && indexHtmlPath && existsSync(indexHtmlPath)) {
+  if (sameOriginMode && staticDir && existsSync(resolve(staticDir, "index.html"))) {
     // Vite fingerprints everything under assets/, so those can be cached forever;
     // everything else (index.html, favicon) must be revalidated on each load.
     const assetsPrefix = resolve(staticDir, "assets") + sep;

@@ -87,73 +87,41 @@ const updateTargetSchema = z.discriminatedUnion("kind", [
 export function createEngineRouter(backend: EngineControlSurface) {
   const router = Router();
 
-  router.get("/", async (_request, response, next) => {
-    try {
-      response.json(await backend.getEngineInfo());
-    } catch (error) {
-      next(error);
-    }
+  router.get("/", async (_request, response) => {
+    response.json(await backend.getEngineInfo());
   });
 
-  router.get("/targets", async (_request, response, next) => {
-    try {
-      response.json(await backend.listTargets());
-    } catch (error) {
-      next(error);
-    }
+  router.get("/targets", async (_request, response) => {
+    response.json(await backend.listTargets());
   });
 
-  router.post("/targets", async (request, response, next) => {
-    try {
-      const payload = createTargetSchema.parse(request.body);
-      response.status(201).json(await backend.createTarget(payload));
-    } catch (error) {
-      next(error);
-    }
+  router.post("/targets", async (request, response) => {
+    const payload = createTargetSchema.parse(request.body);
+    response.status(201).json(await backend.createTarget(payload));
   });
 
-  router.patch("/targets/:id", async (request, response, next) => {
-    try {
-      const payload = updateTargetSchema.parse(request.body);
-      response.json(await backend.updateTarget(request.params.id, payload));
-    } catch (error) {
-      next(error);
-    }
+  router.patch("/targets/:id", async (request, response) => {
+    const payload = updateTargetSchema.parse(request.body);
+    response.json(await backend.updateTarget(request.params.id, payload));
   });
 
-  router.delete("/targets/:id", async (request, response, next) => {
-    try {
-      await backend.deleteTarget(request.params.id);
-      response.status(204).send();
-    } catch (error) {
-      next(error);
-    }
+  router.delete("/targets/:id", async (request, response) => {
+    await backend.deleteTarget(request.params.id);
+    response.status(204).send();
   });
 
-  router.post("/targets/test", async (request, response, next) => {
-    try {
-      const payload = createTargetSchema.parse(request.body);
-      response.json(await backend.testTarget(payload));
-    } catch (error) {
-      next(error);
-    }
+  router.post("/targets/test", async (request, response) => {
+    const payload = createTargetSchema.parse(request.body);
+    response.json(await backend.testTarget(payload));
   });
 
-  router.post("/targets/:id/test", async (request, response, next) => {
-    try {
-      response.json(await backend.retestTarget(request.params.id));
-    } catch (error) {
-      next(error);
-    }
+  router.post("/targets/:id/test", async (request, response) => {
+    response.json(await backend.retestTarget(request.params.id));
   });
 
-  router.post("/select", async (request, response, next) => {
-    try {
-      const payload = selectEngineSchema.parse(request.body);
-      response.json(await backend.selectTarget(payload.targetId));
-    } catch (error) {
-      next(error);
-    }
+  router.post("/select", async (request, response) => {
+    const payload = selectEngineSchema.parse(request.body);
+    response.json(await backend.selectTarget(payload.targetId));
   });
 
   return router;

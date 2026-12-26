@@ -6,17 +6,9 @@ import { z } from "zod";
 const nonEmptyString = z.string().trim().min(1);
 
 /**
- * TLS and SSH credential paths arrive from the client and are read off the
- * DockLite host's filesystem. Left unconstrained they let a request point the
- * server at any file it can reach: the contents never come back, but the
- * distinct failures for "missing", "unreadable" and "not a key" make the
- * engine-target API a file existence-and-readability oracle. So every such path
- * must resolve inside an allowlisted directory, and the rejection is one fixed
- * message that says nothing about what is or isn't on disk.
- *
- * DOCKLITE_CREDENTIAL_DIRS (a `path.delimiter`-separated list) replaces the
- * defaults, which are the two places credentials normally live: the user's
- * ~/.ssh and DockLite's own credential directory.
+ * Credential paths come from the client, so each must resolve inside an allowlisted directory. Otherwise the
+ * distinct errors for missing, unreadable and wrong-type files become a file-existence oracle.
+ * DOCKLITE_CREDENTIAL_DIRS (path.delimiter-separated) replaces the defaults: ~/.ssh and server/data/credentials.
  */
 export const CREDENTIAL_PATH_MESSAGE = "Credential path is not inside an allowed directory";
 
@@ -29,12 +21,7 @@ export function getCredentialDirectories(): string[] {
   return directories.map((directory) => resolveSymlinks(resolve(directory)));
 }
 
-/**
- * realpath() of the deepest existing ancestor, with the not-yet-existing tail
- * appended. This resolves symlinks — so a link inside an allowed directory
- * cannot aim outside it — without requiring the target to exist, which keeps
- * the check from depending on (and therefore leaking) file existence.
- */
+/** realpath() of the deepest existing ancestor, so symlinks cannot escape, without requiring the target to exist. */
 function resolveSymlinks(target: string): string {
   const tail: string[] = [];
   let head = target;
@@ -89,6 +76,13 @@ export const engineTargetHealthSchema = z
   })
   .strict();
 
+const remoteConnectionSchema = z
+  .object({
+    host: nonEmptyString,
+    port: z.number().int().positive(),
+  })
+  .strict();
+
 const engineTargetBaseProfileSchema = z
   .object({
     id: nonEmptyString,
@@ -116,12 +110,7 @@ const localEngineTargetProfileSchema = engineTargetBaseProfileSchema
 const sshEngineTargetProfileSchema = engineTargetBaseProfileSchema
   .extend({
     kind: z.literal("ssh"),
-    connection: z
-      .object({
-        host: nonEmptyString,
-        port: z.number().int().positive(),
-      })
-      .strict(),
+    connection: remoteConnectionSchema,
     ssh: z
       .object({
         username: nonEmptyString,
@@ -137,12 +126,7 @@ const sshEngineTargetProfileSchema = engineTargetBaseProfileSchema
 const tcpTlsEngineTargetProfileSchema = engineTargetBaseProfileSchema
   .extend({
     kind: z.literal("tcpTls"),
-    connection: z
-      .object({
-        host: nonEmptyString,
-        port: z.number().int().positive(),
-      })
-      .strict(),
+    connection: remoteConnectionSchema,
     tls: z
       .object({
         serverName: z.string().trim().min(1).nullable(),
@@ -161,14 +145,18 @@ export const engineTargetProfileSchema = z.union([
   tcpTlsEngineTargetProfileSchema,
 ]);
 
+const engineTargetInputBase = {
+  id: z.string().trim().min(1).optional(),
+  label: nonEmptyString,
+  enabled: z.boolean().optional(),
+  lastHealth: engineTargetHealthSchema.nullable().optional(),
+};
+
 export const engineTargetProfileInputSchema = z.union([
   z
     .object({
-      id: z.string().trim().min(1).optional(),
-      label: nonEmptyString,
+      ...engineTargetInputBase,
       kind: z.literal("local"),
-      enabled: z.boolean().optional(),
-      lastHealth: engineTargetHealthSchema.nullable().optional(),
       connection: z
         .object({
           socketPath: nonEmptyString,
@@ -178,17 +166,9 @@ export const engineTargetProfileInputSchema = z.union([
     .strict(),
   z
     .object({
-      id: z.string().trim().min(1).optional(),
-      label: nonEmptyString,
+      ...engineTargetInputBase,
       kind: z.literal("ssh"),
-      enabled: z.boolean().optional(),
-      lastHealth: engineTargetHealthSchema.nullable().optional(),
-      connection: z
-        .object({
-          host: nonEmptyString,
-          port: z.number().int().positive(),
-        })
-        .strict(),
+      connection: remoteConnectionSchema,
       ssh: z
         .object({
           username: nonEmptyString,
@@ -202,17 +182,9 @@ export const engineTargetProfileInputSchema = z.union([
     .strict(),
   z
     .object({
-      id: z.string().trim().min(1).optional(),
-      label: nonEmptyString,
+      ...engineTargetInputBase,
       kind: z.literal("tcpTls"),
-      enabled: z.boolean().optional(),
-      lastHealth: engineTargetHealthSchema.nullable().optional(),
-      connection: z
-        .object({
-          host: nonEmptyString,
-          port: z.number().int().positive(),
-        })
-        .strict(),
+      connection: remoteConnectionSchema,
       tls: z
         .object({
           serverName: z.string().trim().min(1).nullable().optional(),
@@ -234,12 +206,7 @@ export const engineTargetStoreStateSchema = z
   })
   .strict();
 
-/**
- * Single source of truth for the "plain TCP is not supported" rejection. Both
- * the schema path (ZodError) and the connection tester (BackendError) throw
- * with this exact code/message so classification never depends on matching
- * error text.
- */
+/** Shared by the schema path and the connection tester, so classification never matches error text. */
 export const INSECURE_TCP_CODE = "insecure_tcp_not_supported" as const;
 export const INSECURE_TCP_MESSAGE = "Plain TCP Docker targets are not supported. Use tcpTls instead.";
 

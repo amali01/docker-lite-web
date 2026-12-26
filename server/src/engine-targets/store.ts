@@ -19,11 +19,7 @@ export interface EngineTargetStoreOptions {
   idFactory?: () => string;
 }
 
-type EngineTargetStoreSnapshot = {
-  version: number;
-  activeTargetId: string | null;
-  savedTargets: EngineTargetProfile[];
-};
+type EngineTargetStoreSnapshot = EngineTargetStoreState & { version: number };
 
 const ENGINE_TARGET_STORE_VERSION = 2;
 
@@ -222,19 +218,8 @@ export class EngineTargetStore {
     }
 
     try {
-      const parsed = engineTargetStoreStateSchema.parse(JSON.parse(raw)) as EngineTargetStoreState;
-      const migratedState = this.migrateLoadedState(parsed);
-      const shouldPersist =
-        migratedState.version !== parsed.version || migratedState.savedTargets.length !== parsed.savedTargets.length;
-
-      return {
-        state: {
-          version: migratedState.version,
-          activeTargetId: migratedState.activeTargetId,
-          savedTargets: cloneTarget(migratedState.savedTargets),
-        },
-        shouldPersist,
-      };
+      const parsed = engineTargetStoreStateSchema.parse(JSON.parse(raw));
+      return { state: { ...parsed, version: ENGINE_TARGET_STORE_VERSION }, shouldPersist: false };
     } catch (error) {
       // Malformed JSON or a schema-failing file: don't rethrow (that would 500 every
       // /api/engine route forever with no UI path to recover). Preserve the bad file and
@@ -278,37 +263,6 @@ export class EngineTargetStore {
     return run;
   }
 
-  private migrateLoadedState(parsed: EngineTargetStoreState): EngineTargetStoreSnapshot {
-    const legacyActiveTargetId =
-      parsed.version === ENGINE_TARGET_STORE_VERSION
-        ? parsed.activeTargetId
-        : parsed.activeTargetId === "desktop-linux"
-          ? this.builtInTargets[0]?.id ?? null
-          : parsed.activeTargetId;
-
-    if (parsed.version === ENGINE_TARGET_STORE_VERSION) {
-      return {
-        version: ENGINE_TARGET_STORE_VERSION,
-        activeTargetId: legacyActiveTargetId,
-        savedTargets: parsed.savedTargets,
-      };
-    }
-
-    const nextSavedTargets = [...parsed.savedTargets];
-
-    for (const seededTarget of this.seededSavedTargets) {
-      if (!nextSavedTargets.some((target) => target.id === seededTarget.id)) {
-        nextSavedTargets.push(cloneTarget(seededTarget));
-      }
-    }
-
-    return {
-      version: ENGINE_TARGET_STORE_VERSION,
-      activeTargetId: legacyActiveTargetId,
-      savedTargets: nextSavedTargets,
-    };
-  }
-
   private getSavedTarget(id: string) {
     return this.state.savedTargets.find((target) => target.id === id);
   }
@@ -321,11 +275,6 @@ export class EngineTargetStore {
     await this.loadState();
     const activeTargetId = this.resolveActiveTargetId();
     return this.getAllTargets().map((target) => toPublicTarget(target, activeTargetId));
-  }
-
-  async getSavedTargets(): Promise<EngineTargetProfile[]> {
-    await this.loadState();
-    return cloneTarget(this.state.savedTargets);
   }
 
   async getTargetProfile(targetId: string): Promise<EngineTargetProfile | null> {

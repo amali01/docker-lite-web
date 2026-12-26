@@ -33,8 +33,8 @@ import {
 } from "../engine-targets/connection-test";
 import { subscribeToChanges } from "./changes";
 import { clearBuildCache, readDiskUsage } from "./disk-usage";
-import { formatDiskBytes } from "../../../src/lib/format-bytes";
-import { formatBytes, formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
+import { formatBytes, formatDiskBytes } from "../../../src/lib/format-bytes";
+import { formatCreatedDate, formatPercentage, formatPorts, formatUnixDate } from "../format";
 
 const DEFAULT_SOCKET_PATH = process.env.DOCKLITE_DOCKER_SOCKET ?? "/var/run/docker.sock";
 
@@ -127,13 +127,8 @@ function normalizeContainerName(name: string) {
   return name.replace(/^\//, "");
 }
 
-/**
- * The Docker API returns `CreatedAt` for volumes but `@types/dockerode`'s
- * `VolumeInspectInfo` does not declare it, so read it defensively rather than
- * stamping "now" on every volume (M6 in CODE-AUDIT.md). Engines that omit the
- * field fall back to the current time, which is what the old code always did.
- */
-export function readVolumeCreatedAt(volume: object): string {
+/** Docker sends `CreatedAt` for volumes, but `@types/dockerode` does not declare it. */
+function readVolumeCreatedAt(volume: object): string {
   if ("CreatedAt" in volume && typeof volume.CreatedAt === "string" && volume.CreatedAt.trim()) {
     return volume.CreatedAt;
   }
@@ -142,13 +137,8 @@ export function readVolumeCreatedAt(volume: object): string {
 }
 
 /**
- * Split an image reference into repository + tag.
- *
- * A naive `split(":")` breaks on the two references that legitimately contain
- * a colon inside the repository part (M5 in CODE-AUDIT.md):
- *   - a registry port:  `registry.example.com:5000/app`  (no tag at all)
- *   - a digest:         `alpine@sha256:abc…`
- * The tag separator is only the last `:` that appears *after* the last `/`.
+ * Splits `repository:tag`. A plain `split(":")` breaks on a registry port (`host:5000/app`) and on a digest
+ * (`alpine@sha256:…`), so the tag is only the last `:` after the last `/`.
  */
 export function parseImageReference(reference: string): { repository: string; tag: string } {
   const trimmed = reference.trim();
@@ -167,11 +157,6 @@ export function parseImageReference(reference: string): { repository: string; ta
   return { repository: trimmed, tag: "latest" };
 }
 
-/**
- * Label-only project match: the ONLY match a destructive action may use.
- * `com.docker.compose.project` is set by Docker Compose itself and cannot be
- * spoofed by an unrelated container's name.
- */
 function checkMembership(actual: string[], expected?: string[]) {
   if (!expected) return;
   const approved = new Set(expected);
@@ -184,6 +169,7 @@ function checkMembership(actual: string[], expected?: string[]) {
   }
 }
 
+/** Label-only project match, the only one a destructive action may use: a container name cannot spoof it. */
 export function isContainerLabeledForProject(container: { composeProject: string | null }, project: string) {
   return container.composeProject === project;
 }
@@ -293,6 +279,31 @@ function mapInspectLabels(labels: Record<string, string> | undefined): Container
   return Object.entries(labels ?? {}).map(([key, value]) => ({ key, value }));
 }
 
+function formatNetIO(networks: DockerStatsSnapshot["networks"]): string | null {
+  if (!networks) return null;
+  let totalRx = 0;
+  let totalTx = 0;
+  for (const [, networkData] of Object.entries(networks) as Array<[string, DockerNetworkStats]>) {
+    totalRx += networkData.rx_bytes || 0;
+    totalTx += networkData.tx_bytes || 0;
+  }
+  const rxMB = totalRx / (1024 * 1024);
+  const txMB = totalTx / (1024 * 1024);
+  return `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
+}
+
+function toNetworkSummary(network: Docker.NetworkInspectInfo, containers: number | null): NetworkSummary {
+  return {
+    id: network.Id,
+    name: network.Name,
+    driver: network.Driver,
+    scope: network.Scope,
+    subnet: network.IPAM?.Config?.[0]?.Subnet ?? "",
+    gateway: network.IPAM?.Config?.[0]?.Gateway ?? "",
+    containers,
+  };
+}
+
 function summarizeStats(stats: DockerStatsSnapshot) {
   let cpuPercent = 0;
   const cpuDelta = stats.cpu_stats.cpu_usage.total_usage - stats.precpu_stats.cpu_usage.total_usage;
@@ -307,21 +318,10 @@ function summarizeStats(stats: DockerStatsSnapshot) {
   const cache = stats.memory_stats.stats?.cache || stats.memory_stats.stats?.inactive_file || 0;
   const realUsage = Math.max(0, usage - cache);
   const limit = stats.memory_stats.limit || 0;
-  const memoryUsage = formatBytes(realUsage) ?? "0 B";
+  const memoryUsage = formatBytes(realUsage);
   const memoryLimit = limit > 0 ? formatBytes(limit) : null;
 
-  let netIO: string | null = null;
-  if (stats.networks) {
-    let totalRx = 0;
-    let totalTx = 0;
-    for (const [, networkData] of Object.entries(stats.networks) as Array<[string, DockerNetworkStats]>) {
-      totalRx += networkData.rx_bytes || 0;
-      totalTx += networkData.tx_bytes || 0;
-    }
-    const rxMB = totalRx / (1024 * 1024);
-    const txMB = totalTx / (1024 * 1024);
-    netIO = `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
-  }
+  const netIO = formatNetIO(stats.networks);
 
   return {
     cpuPercent: formatPercentage(cpuPercent) ?? 0,
@@ -344,19 +344,18 @@ function summarizeStats(stats: DockerStatsSnapshot) {
 }
 
 function mapInspectToSummary(details: DockerInspectInfo, stats?: DockerStatsSnapshot): ContainerSummary {
-  const inspectDetails = details;
   const summary = mapContainerSummary({
-    id: inspectDetails.Id.slice(0, 12),
-    name: inspectDetails.Name,
-    image: inspectDetails.Config.Image,
-    composeProject: inspectDetails.Config.Labels?.["com.docker.compose.project"] ?? null,
-    composeService: inspectDetails.Config.Labels?.["com.docker.compose.service"] ?? null,
-    state: inspectDetails.State?.Status,
+    id: details.Id.slice(0, 12),
+    name: details.Name,
+    image: details.Config.Image,
+    composeProject: details.Config.Labels?.["com.docker.compose.project"] ?? null,
+    composeService: details.Config.Labels?.["com.docker.compose.service"] ?? null,
+    state: details.State?.Status,
     status:
-      inspectDetails.State?.Status === "running"
-        ? `Up since ${inspectDetails.State.StartedAt}`
-        : inspectDetails.State?.Status,
-    ports: Object.entries(inspectDetails.NetworkSettings.Ports ?? {}).flatMap(([containerPort, bindings]) => {
+      details.State?.Status === "running"
+        ? `Up since ${details.State.StartedAt}`
+        : details.State?.Status,
+    ports: Object.entries(details.NetworkSettings.Ports ?? {}).flatMap(([containerPort, bindings]) => {
       if (!bindings) {
         const [privatePort, protocol] = containerPort.split("/");
         return [{ PrivatePort: Number(privatePort), Type: protocol }];
@@ -369,7 +368,7 @@ function mapInspectToSummary(details: DockerInspectInfo, stats?: DockerStatsSnap
         Type: containerPort.split("/")[1],
       }));
     }),
-    createdAt: inspectDetails.Created,
+    createdAt: details.Created,
   });
 
   if (!stats) {
@@ -395,17 +394,16 @@ function buildContainerDetailsFromInspect(
   stats?: DockerStatsSnapshot,
   cpuKnown = true,
 ): ContainerDetails {
-  const inspectDetails = details;
   const statSummary = stats && summarizeStats(stats);
-  const summary = { ...mapInspectToSummary(inspectDetails, stats), startedAt: inspectDetails.State?.StartedAt };
+  const summary = { ...mapInspectToSummary(details, stats), startedAt: details.State?.StartedAt };
 
   return {
     summary: cpuKnown ? summary : { ...summary, cpuPercent: null },
-    mounts: mapInspectMounts(inspectDetails.Mounts),
-    ports: mapInspectPorts(inspectDetails.NetworkSettings.Ports),
-    labels: mapInspectLabels(inspectDetails.Config.Labels),
+    mounts: mapInspectMounts(details.Mounts),
+    ports: mapInspectPorts(details.NetworkSettings.Ports),
+    labels: mapInspectLabels(details.Config.Labels),
     inspect: {
-      raw: structuredClone(inspectDetails) as Record<string, unknown>,
+      raw: structuredClone(details) as Record<string, unknown>,
     },
     stats: statSummary && cpuKnown
       ? [
@@ -414,7 +412,7 @@ function buildContainerDetailsFromInspect(
             cpuPercent: statSummary.cpuPercent,
             memoryUsageBytes: statSummary.memoryUsageBytes,
             memoryLimitBytes: statSummary.memoryLimitBytes,
-            startedAt: inspectDetails.State?.StartedAt,
+            startedAt: details.State?.StartedAt,
           },
         ]
       : [],
@@ -428,6 +426,50 @@ export function createMockBackend(
 ): DockerBackend {
   const state = cloneMockState();
   const policies = new Map<string, RestartPolicy>();
+
+  const mockDetailsFor = (id: string) => {
+    const details = mockContainerDetails[id];
+
+    if (!details) {
+      throw new BackendError(404, "not_found", "Container not found");
+    }
+
+    return details;
+  };
+
+  const setContainerStatus = (id: string, status: ContainerSummary["status"], stateText: string) => {
+    const container = state.containers.find((item) => item.id === id);
+
+    if (!container) {
+      throw new BackendError(404, "not_found", "Container not found");
+    }
+
+    container.status = status;
+    container.state = stateText;
+    return container;
+  };
+
+  const setComposeProjectStatus = (
+    project: string,
+    ids: string[] | undefined,
+    status: ContainerSummary["status"],
+    stateText: string,
+  ) => {
+    checkMembership(
+      state.containers.filter((c) => c.composeProject === project).map((c) => c.id),
+      ids,
+    );
+    const members = state.containers.filter((container) => isContainerLabeledForProject(container, project));
+
+    if (members.length === 0) {
+      throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
+    }
+
+    for (const container of members) {
+      container.status = status;
+      container.state = stateText;
+    }
+  };
 
   return {
     async getEngineInfo() {
@@ -463,11 +505,7 @@ export function createMockBackend(
         throw new BackendError(404, "not_found", "Container not found");
       }
 
-      const details = mockContainerDetails[id];
-
-      if (!details) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
+      const details = mockDetailsFor(id);
 
       return {
         ...structuredClone(details),
@@ -475,22 +513,10 @@ export function createMockBackend(
       };
     },
     async getContainerInspect(id) {
-      const details = mockContainerDetails[id];
-
-      if (!details) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
-
-      return structuredClone(details.inspect);
+      return structuredClone(mockDetailsFor(id).inspect);
     },
     async getContainerStats(id) {
-      const details = mockContainerDetails[id];
-
-      if (!details) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
-
-      return structuredClone(details.stats);
+      return structuredClone(mockDetailsFor(id).stats);
     },
     async runContainer(payload) {
       const image = payload.image.trim();
@@ -524,48 +550,16 @@ export function createMockBackend(
       return newContainer;
     },
     async startContainer(id) {
-      const container = state.containers.find((item) => item.id === id);
-
-      if (!container) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
-
-      container.status = "running";
-      container.state = "Up just now";
-      return container;
+      return setContainerStatus(id, "running", "Up just now");
     },
     async stopContainer(id) {
-      const container = state.containers.find((item) => item.id === id);
-
-      if (!container) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
-
-      container.status = "stopped";
-      container.state = "Exited (0) just now";
-      return container;
+      return setContainerStatus(id, "stopped", "Exited (0) just now");
     },
     async restartContainer(id) {
-      const container = state.containers.find((item) => item.id === id);
-
-      if (!container) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
-
-      container.status = "running";
-      container.state = "Up just now";
-      return container;
+      return setContainerStatus(id, "running", "Up just now");
     },
     async rebuildContainer(id) {
-      const container = state.containers.find((item) => item.id === id);
-
-      if (!container) {
-        throw new BackendError(404, "not_found", "Container not found");
-      }
-
-      container.status = "running";
-      container.state = "Up just now";
-      return container;
+      return setContainerStatus(id, "running", "Up just now");
     },
     async removeContainer(id) {
       const index = state.containers.findIndex((item) => item.id === id);
@@ -577,46 +571,10 @@ export function createMockBackend(
       state.containers.splice(index, 1);
     },
     async startComposeProject(project, ids) {
-      checkMembership(
-        state.containers.filter((c) => c.composeProject === project).map((c) => c.id),
-        ids,
-      );
-      let hasMatch = false;
-
-      for (const container of state.containers) {
-        if (!isContainerLabeledForProject(container, project)) {
-          continue;
-        }
-
-        container.status = "running";
-        container.state = "Up just now";
-        hasMatch = true;
-      }
-
-      if (!hasMatch) {
-        throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
-      }
+      setComposeProjectStatus(project, ids, "running", "Up just now");
     },
     async stopComposeProject(project, ids) {
-      checkMembership(
-        state.containers.filter((c) => c.composeProject === project).map((c) => c.id),
-        ids,
-      );
-      let hasMatch = false;
-
-      for (const container of state.containers) {
-        if (!isContainerLabeledForProject(container, project)) {
-          continue;
-        }
-
-        container.status = "stopped";
-        container.state = "Exited (0) just now";
-        hasMatch = true;
-      }
-
-      if (!hasMatch) {
-        throw new BackendError(404, "not_found", `Compose project '${project}' was not found`);
-      }
+      setComposeProjectStatus(project, ids, "stopped", "Exited (0) just now");
     },
     async removeComposeProject(project, ids) {
       checkMembership(
@@ -657,7 +615,7 @@ export function createMockBackend(
         if (live && container.status !== "running") return;
         sendChunk(`[INFO] heartbeat ${new Date().toISOString()}`);
       }, 1500);
-      interval.unref?.();
+      interval.unref();
 
       return async () => {
         clearInterval(interval);
@@ -837,18 +795,7 @@ function toStatsRow(stats: DockerStatsSnapshot, previous?: Partial<DockerStatsSn
     memPercent = (realUsage / limit) * 100.0;
   }
 
-  let netIO: string | null = null;
-  if (stats.networks) {
-    let totalRx = 0;
-    let totalTx = 0;
-    for (const [, networkData] of Object.entries(stats.networks) as Array<[string, DockerNetworkStats]>) {
-      totalRx += networkData.rx_bytes || 0;
-      totalTx += networkData.tx_bytes || 0;
-    }
-    const rxMB = totalRx / (1024 * 1024);
-    const txMB = totalTx / (1024 * 1024);
-    netIO = `↓${rxMB.toFixed(2)} MB ,↑${txMB.toFixed(2)} MB`;
-  }
+  const netIO = formatNetIO(stats.networks);
 
   return { cpuPercent, memUsage, memPercent, netIO, sampledAt: new Date().toISOString() };
 }
@@ -936,15 +883,8 @@ function mapContainerSummary(details: {
   };
 }
 
-/**
- * Endpoint settings for a recreated container, derived from the inspected one.
- *
- * Runtime-assigned identity (endpoint/network ids, the leased addresses, the
- * MAC) belongs to the container being replaced and must not be re-declared, or
- * the engine rejects the create. Everything the user actually configured
- * (static IPAM, links, aliases, driver options) is carried over.
- */
-export function buildEndpointsConfig(details: Docker.ContainerInspectInfo): Docker.EndpointsConfig {
+/** Runtime identity (endpoint ids, leased addresses, MAC) is not re-declared, or the create is rejected. */
+function buildEndpointsConfig(details: Docker.ContainerInspectInfo): Docker.EndpointsConfig {
   const shortId = details.Id.slice(0, 12);
   const endpoints: Docker.EndpointsConfig = {};
 
@@ -975,17 +915,8 @@ export function buildEndpointsConfig(details: Docker.ContainerInspectInfo): Dock
   return endpoints;
 }
 
-/**
- * Container `Config` fields the Docker API really returns but
- * `@types/dockerode` does not declare. They are read with `in`-narrowing rather
- * than cast, so a malformed engine response degrades to "absent" instead of
- * lying about its type.
- *
- * These matter on a recreate: a container with a custom `StopSignal` that lost
- * it would be killed with the default signal on its next stop — a silent
- * behaviour change a rebuild must never introduce.
- */
-export function readUndeclaredContainerConfig(config: object): {
+/** Fields the Docker API returns but `@types/dockerode` omits. A recreate must keep `StopSignal`, or the next stop changes signal. */
+function readUndeclaredContainerConfig(config: object): {
   StopSignal?: string;
   StopTimeout?: number;
   Shell?: string[];
@@ -1034,17 +965,8 @@ export function readUndeclaredContainerConfig(config: object): {
   return preserved;
 }
 
-/**
- * Create options for the replacement container, taken faithfully from the
- * inspected original: its name, image, command/entrypoint, env, labels,
- * exposed ports, stdio flags, healthcheck, stop signal/timeout, the whole
- * `HostConfig` (port bindings, restart policy, binds/mounts, resource limits)
- * and its network attachments.
- *
- * Only the first endpoint can be declared at create time — Docker rejects a
- * create that names more than one — so the caller attaches the rest afterwards.
- */
-export function buildRecreateOptions(
+/** Create options copied from the inspected original. Only the first network can be named at create time. */
+function buildRecreateOptions(
   details: Docker.ContainerInspectInfo,
   name: string,
 ): Docker.ContainerCreateOptions {
@@ -1165,65 +1087,32 @@ export async function createDockerBackend(
   }
 
   const listImages = async () => {
-    try {
-      const [images, containers] = await Promise.all([docker.listImages(), listContainersForUsage("image")]);
-      const used = containers && new Set(containers.map((container) => container.ImageID));
-      return images.map((image) => {
-        const [reference] = image.RepoTags ?? [];
-        // An image pulled by digest has no tag, but its repository is known.
-        const { repository, tag } = reference
-          ? parseImageReference(reference)
-          : { repository: image.RepoDigests?.[0]?.split("@")[0] ?? "<none>", tag: "<none>" };
-        return {
-          id: image.Id,
-          repository,
-          tags: image.RepoTags ?? [],
-          tag,
-          size: formatDiskBytes(image.Size),
-          created: formatCreatedDate(formatUnixDate(image.Created)),
-          sizeBytes: image.Size,
-          inUse: used && used.has(image.Id),
-        };
-      });
-    } catch (error) {
-      throw createBackendError(error);
-    }
+    const [images, containers] = await Promise.all([docker.listImages(), listContainersForUsage("image")]);
+    const used = containers && new Set(containers.map((container) => container.ImageID));
+    return images.map((image) => {
+      const [reference] = image.RepoTags ?? [];
+      // An image pulled by digest has no tag, but its repository is known.
+      const { repository, tag } = reference
+        ? parseImageReference(reference)
+        : { repository: image.RepoDigests?.[0]?.split("@")[0] ?? "<none>", tag: "<none>" };
+      return {
+        id: image.Id,
+        repository,
+        tags: image.RepoTags ?? [],
+        tag,
+        size: formatDiskBytes(image.Size),
+        created: formatCreatedDate(formatUnixDate(image.Created)),
+        sizeBytes: image.Size,
+        inUse: used && used.has(image.Id),
+      };
+    });
   };
 
   async function getContainerSummaryById(id: string) {
-    const container = docker.getContainer(id);
-    const details = await container.inspect();
-
-    return mapContainerSummary({
-      id: details.Id.slice(0, 12),
-      name: details.Name,
-      image: details.Config.Image,
-      composeProject: details.Config.Labels?.["com.docker.compose.project"] ?? null,
-      composeService: details.Config.Labels?.["com.docker.compose.service"] ?? null,
-      state: details.State.Status,
-      status: details.State.Status === "running" ? `Up since ${details.State.StartedAt}` : details.State.Status,
-      ports: Object.entries(details.NetworkSettings.Ports ?? {}).flatMap(([containerPort, bindings]) => {
-        if (!bindings) {
-          const [privatePort, protocol] = containerPort.split("/");
-          return [{ PrivatePort: Number(privatePort), Type: protocol }];
-        }
-
-        return bindings.map((binding) => ({
-          IP: binding.HostIp,
-          PublicPort: Number(binding.HostPort),
-          PrivatePort: Number(containerPort.split("/")[0]),
-          Type: containerPort.split("/")[1],
-        }));
-      }),
-      createdAt: details.Created,
-    });
+    return mapInspectToSummary(await docker.getContainer(id).inspect());
   }
 
-  /**
-   * Label-only lookup — the only one `remove` may use (irreversible: force
-   * removal must never be triggered by the name heuristic, see H3 in
-   * CODE-AUDIT.md).
-   */
+  /** Label-only lookup. `remove` may use only this one: force removal must never follow the name heuristic. */
   async function listLabeledProjectContainers(project: string) {
     const containers = await docker.listContainers({ all: true });
     return containers.filter((container) => (container.Labels?.["com.docker.compose.project"] ?? null) === project);
@@ -1287,12 +1176,8 @@ export async function createDockerBackend(
   }
 
   /**
-   * Same idea per container, for the detail and Stats-tab endpoints: the last
-   * snapshot is served at once with the time it was really sampled, and
-   * refreshed in the background once it is older than the TTL. Callers inspect
-   * first, so entries are keyed by the immutable container id plus its start
-   * time: a restart or a recreate under the same name never reuses old numbers,
-   * and a stopped or removed container never reaches the cache at all.
+   * Per-container snapshot for the detail and Stats endpoints: served at once with its real sample time, refreshed
+   * in the background after the TTL. Keyed by container id and start time, so a restart never reuses old numbers.
    */
   type StatsSnapshotEntry = { stats: DockerStatsSnapshot; sampledAt: number };
   const MAX_STATS_SNAPSHOTS = 200;
@@ -1509,7 +1394,7 @@ export async function createDockerBackend(
           os: info.OperatingSystem ?? info.OSType ?? "unknown",
           arch: info.Architecture ?? "unknown",
           kernelVersion: version.KernelVersion ?? "unknown",
-          totalMemory: formatBytes(info.MemTotal) ?? "unknown",
+          totalMemory: info.MemTotal == null ? "unknown" : formatBytes(info.MemTotal),
           cpus: info.NCPU ?? 0,
           storageDriver: info.Driver ?? "unknown",
           rootDir: info.DockerRootDir ?? "unknown",
@@ -1537,38 +1422,34 @@ export async function createDockerBackend(
       }
     },
     async listContainers() {
-      try {
-        const containers = await docker.listContainers({ all: true });
-        const runningContainers = containers.filter((c) => c.State === "running");
-        const statsMap = await getCachedStatsMap(runningContainers);
+      const containers = await docker.listContainers({ all: true });
+      const runningContainers = containers.filter((c) => c.State === "running");
+      const statsMap = await getCachedStatsMap(runningContainers);
 
-        return containers.map((container) => {
-          // A cached entry can outlive the container's running state; never
-          // report stale CPU/memory numbers against a stopped container.
-          const stats = container.State === "running" ? statsMap.get(container.Id) : undefined;
-          const summary = mapContainerSummary({
-            id: container.Id.slice(0, 12),
-            name: container.Names?.[0] ?? container.Id.slice(0, 12),
-            image: container.Image,
-            composeProject: container.Labels?.["com.docker.compose.project"] ?? null,
-            composeService: container.Labels?.["com.docker.compose.service"] ?? null,
-            state: container.State,
-            status: container.Status,
-            ports: container.Ports,
-            createdAt: formatUnixDate(container.Created),
-          });
-          if (stats) {
-            summary.sampledAt = stats.sampledAt;
-            summary.cpuPercent = formatPercentage(stats.cpuPercent);
-            summary.memUsage = stats.memUsage;
-            summary.memPercent = formatPercentage(stats.memPercent);
-            summary.netIO = stats.netIO;
-          }
-          return summary;
+      return containers.map((container) => {
+        // A cached entry can outlive the container's running state; never
+        // report stale CPU/memory numbers against a stopped container.
+        const stats = container.State === "running" ? statsMap.get(container.Id) : undefined;
+        const summary = mapContainerSummary({
+          id: container.Id.slice(0, 12),
+          name: container.Names?.[0] ?? container.Id.slice(0, 12),
+          image: container.Image,
+          composeProject: container.Labels?.["com.docker.compose.project"] ?? null,
+          composeService: container.Labels?.["com.docker.compose.service"] ?? null,
+          state: container.State,
+          status: container.Status,
+          ports: container.Ports,
+          createdAt: formatUnixDate(container.Created),
         });
-      } catch (error) {
-        throw createBackendError(error);
-      }
+        if (stats) {
+          summary.sampledAt = stats.sampledAt;
+          summary.cpuPercent = formatPercentage(stats.cpuPercent);
+          summary.memUsage = stats.memUsage;
+          summary.memPercent = formatPercentage(stats.memPercent);
+          summary.netIO = stats.netIO;
+        }
+        return summary;
+      });
     },
     async getContainerDetails(id) {
       try {
@@ -1644,75 +1525,49 @@ export async function createDockerBackend(
         throw new BackendError(400, "invalid_request", "Image name is required");
       }
 
-      try {
-        const exposedPorts = payload.ports.reduce<Record<string, object>>((ports, port) => {
-          if (port.container) {
-            ports[`${port.container}/${port.protocol ?? "tcp"}`] = {};
-          }
-
-          return ports;
-        }, {});
-
-        const portBindings = payload.ports.reduce<Record<string, Array<{ HostIp: string; HostPort: string }>>>(
-          (bindings, port) => {
-            if (port.host && port.container) {
-              bindings[`${port.container}/${port.protocol ?? "tcp"}`] = [{ HostIp: "0.0.0.0", HostPort: port.host }];
-            }
-
-            return bindings;
-          },
-          {},
-        );
-
-        const container = await docker.createContainer({
-          Image: payload.image.trim(),
-          name: payload.name?.trim() || undefined,
-          Env: payload.envVars.filter((env) => env.key.trim()).map((env) => `${env.key}=${env.value}`),
-          ExposedPorts: Object.keys(exposedPorts).length > 0 ? exposedPorts : undefined,
-          HostConfig: {
-            Binds: payload.volumes
-              .filter((volume) => volume.source && volume.target)
-              .map((volume) => `${volume.source}:${volume.target}${volume.readOnly ? ":ro" : ""}`),
-            PortBindings: Object.keys(portBindings).length > 0 ? portBindings : undefined,
-          },
-        });
-
-        await container.start();
-        forgetSample(container.id);
-        return await getContainerSummaryById(container.id);
-      } catch (error) {
-        throw createBackendError(error);
+      const exposedPorts: Record<string, object> = {};
+      const portBindings: Record<string, Array<{ HostIp: string; HostPort: string }>> = {};
+      for (const port of payload.ports) {
+        if (!port.container) continue;
+        const key = `${port.container}/${port.protocol ?? "tcp"}`;
+        exposedPorts[key] = {};
+        if (port.host) portBindings[key] = [{ HostIp: "0.0.0.0", HostPort: port.host }];
       }
+
+      const container = await docker.createContainer({
+        Image: payload.image.trim(),
+        name: payload.name?.trim() || undefined,
+        Env: payload.envVars.filter((env) => env.key.trim()).map((env) => `${env.key}=${env.value}`),
+        ExposedPorts: Object.keys(exposedPorts).length > 0 ? exposedPorts : undefined,
+        HostConfig: {
+          Binds: payload.volumes
+            .filter((volume) => volume.source && volume.target)
+            .map((volume) => `${volume.source}:${volume.target}${volume.readOnly ? ":ro" : ""}`),
+          PortBindings: Object.keys(portBindings).length > 0 ? portBindings : undefined,
+        },
+      });
+
+      await container.start();
+      forgetSample(container.id);
+      return await getContainerSummaryById(container.id);
     },
     async startContainer(id) {
-      try {
-        const container = docker.getContainer(id);
-        await container.start();
-        forgetSample(container.id);
-        return await getContainerSummaryById(id);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const container = docker.getContainer(id);
+      await container.start();
+      forgetSample(container.id);
+      return await getContainerSummaryById(id);
     },
     async stopContainer(id) {
-      try {
-        const container = docker.getContainer(id);
-        await container.stop();
-        forgetSample(container.id);
-        return await getContainerSummaryById(id);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const container = docker.getContainer(id);
+      await container.stop();
+      forgetSample(container.id);
+      return await getContainerSummaryById(id);
     },
     async restartContainer(id) {
-      try {
-        const container = docker.getContainer(id);
-        await container.restart();
-        forgetSample(container.id);
-        return await getContainerSummaryById(id);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const container = docker.getContainer(id);
+      await container.restart();
+      forgetSample(container.id);
+      return await getContainerSummaryById(id);
     },
     /**
      * Recreate the container from a freshly pulled image.
@@ -1798,33 +1653,17 @@ export async function createDockerBackend(
       return await getContainerSummaryById(replacement.id);
     },
     async removeContainer(id) {
-      try {
-        const container = docker.getContainer(id);
-        await container.remove({ force: true });
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const container = docker.getContainer(id);
+      await container.remove({ force: true });
     },
     async startComposeProject(project, ids) {
-      try {
-        await applyComposeProjectAction(project, "start", ids);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      await applyComposeProjectAction(project, "start", ids);
     },
     async stopComposeProject(project, ids) {
-      try {
-        await applyComposeProjectAction(project, "stop", ids);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      await applyComposeProjectAction(project, "stop", ids);
     },
     async removeComposeProject(project, ids) {
-      try {
-        await applyComposeProjectAction(project, "remove", ids);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      await applyComposeProjectAction(project, "remove", ids);
     },
     async readPolicy(id) {
       try {
@@ -1913,7 +1752,7 @@ export async function createDockerBackend(
         const readers = [createLineReader(), createLineReader()];
 
         if (info.Config.Tty) {
-          (stream as NodeJS.ReadableStream).on("data", readers[0].write);
+          stream.on("data", readers[0].write);
         } else {
           const [stdout, stderr] = readers.map(
             (reader) =>
@@ -1932,7 +1771,7 @@ export async function createDockerBackend(
           stream.once("end", live.onEnd);
           stream.once("close", live.onEnd);
         }
-        (stream as NodeJS.ReadableStream).on("error", (error: unknown) => {
+        stream.on("error", (error: unknown) => {
           if (live) return live.onEnd();
           onChunk({
             containerId: id,
@@ -1965,144 +1804,102 @@ export async function createDockerBackend(
 
       const reference = payload.image.trim();
 
-      try {
-        await pullImageReference(reference, onProgress);
+      await pullImageReference(reference, onProgress);
 
-        // Resolve the image the engine just stored by the very reference we
-        // pulled, rather than scanning `listImages()` for a repository/tag
-        // pair. A digest pull produces no matching RepoTag at all, so the scan
-        // reported a 500 for a pull that had in fact succeeded (M5).
-        const inspected = await docker.getImage(reference).inspect();
-        const { repository, tag } = parseImageReference(inspected.RepoTags?.[0] ?? reference);
+      // Resolve by the reference we pulled: a digest pull has no RepoTag to scan for.
+      const inspected = await docker.getImage(reference).inspect();
+      const { repository, tag } = parseImageReference(inspected.RepoTags?.[0] ?? reference);
 
-        return {
-          id: inspected.Id,
-          repository,
-          tag,
-          size: formatDiskBytes(inspected.Size),
-          created: formatCreatedDate(inspected.Created),
-        };
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      return {
+        id: inspected.Id,
+        repository,
+        tag,
+        size: formatDiskBytes(inspected.Size),
+        created: formatCreatedDate(inspected.Created),
+      };
     },
     async removeImage(id, tag, expectedTags) {
-      try {
-        const image = docker.getImage(id);
-        if (tag || expectedTags) {
-          const info = await image.inspect();
-          const tags = info.RepoTags ?? [];
-          if (expectedTags && (tags.length !== expectedTags.length || tags.some((v) => !expectedTags.includes(v)))) {
-            throw new BackendError(409, "tags_changed", "Image references changed. Refresh the image list.");
-          }
-          if (tag) {
-            if (!tags.includes(tag) || tags.length < 2)
-              throw new BackendError(409, "tags_changed", "A remaining tag is required.");
-            await docker.getImage(tag).remove({ force: false });
-            return;
-          }
+      const image = docker.getImage(id);
+      if (tag || expectedTags) {
+        const info = await image.inspect();
+        const tags = info.RepoTags ?? [];
+        if (expectedTags && (tags.length !== expectedTags.length || tags.some((v) => !expectedTags.includes(v)))) {
+          throw new BackendError(409, "tags_changed", "Image references changed. Refresh the image list.");
         }
-        await image.remove({ force: true });
-      } catch (error) {
-        throw createBackendError(error);
+        if (tag) {
+          if (!tags.includes(tag) || tags.length < 2)
+            throw new BackendError(409, "tags_changed", "A remaining tag is required.");
+          await docker.getImage(tag).remove({ force: false });
+          return;
+        }
       }
+      await image.remove({ force: true });
     },
     async listVolumes() {
-      try {
-        const response = await docker.listVolumes();
-        // /volumes often omits UsageData. Include stopped containers when resolving references.
-        const needsUsage = response.Volumes?.some((v) => v.UsageData?.RefCount == null || v.UsageData.RefCount < 0);
-        const users = needsUsage ? await listContainersForUsage("volume") : null;
-        const attached = users && new Set(users.flatMap((row) => row.Mounts?.map((m) => m.Name) ?? []));
-        return (response.Volumes ?? []).map((volume) => ({
-          name: volume.Name,
-          driver: volume.Driver,
-          mountpoint: volume.Mountpoint,
-          created: formatCreatedDate(readVolumeCreatedAt(volume)),
-          // Docker sends -1 for a size it did not work out.
-          size: volume.UsageData && volume.UsageData.Size >= 0 ? formatDiskBytes(volume.UsageData.Size) : "Unknown",
-          inUse: attached
-            ? attached.has(volume.Name)
-            : volume.UsageData?.RefCount == null || volume.UsageData.RefCount < 0
-              ? null
-              : volume.UsageData.RefCount > 0,
-        }));
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const response = await docker.listVolumes();
+      // /volumes often omits UsageData. Include stopped containers when resolving references.
+      const needsUsage = response.Volumes?.some((v) => v.UsageData?.RefCount == null || v.UsageData.RefCount < 0);
+      const users = needsUsage ? await listContainersForUsage("volume") : null;
+      const attached = users && new Set(users.flatMap((row) => row.Mounts?.map((m) => m.Name) ?? []));
+      return (response.Volumes ?? []).map((volume) => ({
+        name: volume.Name,
+        driver: volume.Driver,
+        mountpoint: volume.Mountpoint,
+        created: formatCreatedDate(readVolumeCreatedAt(volume)),
+        // Docker sends -1 for a size it did not work out.
+        size: volume.UsageData && volume.UsageData.Size >= 0 ? formatDiskBytes(volume.UsageData.Size) : "Unknown",
+        inUse: attached
+          ? attached.has(volume.Name)
+          : volume.UsageData?.RefCount == null || volume.UsageData.RefCount < 0
+            ? null
+            : volume.UsageData.RefCount > 0,
+      }));
     },
     async createVolume(payload) {
       ensureName(payload.name, "Volume");
 
-      try {
-        const volume = await docker.createVolume({ Name: payload.name.trim(), Driver: "local" });
-        const details = await volume.inspect();
+      const volume = await docker.createVolume({ Name: payload.name.trim(), Driver: "local" });
+      const details = await volume.inspect();
 
-        return {
-          name: details.Name,
-          driver: details.Driver,
-          mountpoint: details.Mountpoint,
-          created: formatCreatedDate(readVolumeCreatedAt(details)),
-          size: formatDiskBytes(details.UsageData?.Size),
-          inUse: (details.UsageData?.RefCount ?? 0) > 0,
-        };
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      return {
+        name: details.Name,
+        driver: details.Driver,
+        mountpoint: details.Mountpoint,
+        created: formatCreatedDate(readVolumeCreatedAt(details)),
+        size: formatDiskBytes(details.UsageData?.Size),
+        inUse: (details.UsageData?.RefCount ?? 0) > 0,
+      };
     },
     async removeVolume(name) {
-      try {
-        const volume = docker.getVolume(name);
-        await volume.remove();
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const volume = docker.getVolume(name);
+      await volume.remove();
     },
     async listNetworks() {
-      try {
-        // /networks leaves out who is attached, so count it from the containers; stopped ones keep their networks.
-        const [networks, containers] = await Promise.all([
-          docker.listNetworks(),
-          listContainersForUsage("network"),
-        ]);
-        // By id; a container that never started may only carry the name.
-        const attached = containers?.flatMap((container) =>
-          Object.entries(container.NetworkSettings?.Networks ?? {}).map(([name, { NetworkID }]) => NetworkID || name),
-        );
-        return networks.map((network) => ({
-          id: network.Id,
-          name: network.Name,
-          driver: network.Driver,
-          scope: network.Scope,
-          subnet: network.IPAM?.Config?.[0]?.Subnet ?? "",
-          gateway: network.IPAM?.Config?.[0]?.Gateway ?? "",
-          containers: attached?.filter((key) => key === network.Id || key === network.Name).length ?? null,
-        }));
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      // /networks leaves out who is attached, so count it from the containers; stopped ones keep their networks.
+      const [networks, containers] = await Promise.all([
+        docker.listNetworks(),
+        listContainersForUsage("network"),
+      ]);
+      // By id; a container that never started may only carry the name.
+      const attached = containers?.flatMap((container) =>
+        Object.entries(container.NetworkSettings?.Networks ?? {}).map(([name, { NetworkID }]) => NetworkID || name),
+      );
+      return networks.map((network) =>
+        toNetworkSummary(
+          network,
+          attached?.filter((key) => key === network.Id || key === network.Name).length ?? null,
+        ),
+      );
     },
     async createNetwork(payload) {
       ensureName(payload.name, "Network");
 
-      try {
-        const network = await docker.createNetwork({
-          Name: payload.name.trim(),
-          Driver: payload.driver ?? "bridge",
-        });
-        const details = await network.inspect();
-        return {
-          id: details.Id,
-          name: details.Name,
-          driver: details.Driver,
-          scope: details.Scope,
-          subnet: details.IPAM?.Config?.[0]?.Subnet ?? "",
-          gateway: details.IPAM?.Config?.[0]?.Gateway ?? "",
-          containers: Object.keys(details.Containers ?? {}).length,
-        };
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const network = await docker.createNetwork({
+        Name: payload.name.trim(),
+        Driver: payload.driver ?? "bridge",
+      });
+      const details = await network.inspect();
+      return toNetworkSummary(details, Object.keys(details.Containers ?? {}).length);
     },
     async execContainer(id: string, cols: number, rows: number) {
       try {
@@ -2129,26 +1926,14 @@ export async function createDockerBackend(
       }
     },
     async removeNetwork(id) {
-      try {
-        const network = docker.getNetwork(id);
-        await network.remove();
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      const network = docker.getNetwork(id);
+      await network.remove();
     },
     async getDiskUsage() {
-      try {
-        return await readDiskUsage(docker);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      return await readDiskUsage(docker);
     },
     async clearBuildCache() {
-      try {
-        return await clearBuildCache(docker);
-      } catch (error) {
-        throw createBackendError(error);
-      }
+      return await clearBuildCache(docker);
     },
     subscribeToChanges: (onChange, onEnd, signal) => subscribeToChanges(docker, onChange, onEnd, signal),
   };
