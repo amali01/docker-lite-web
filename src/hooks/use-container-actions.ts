@@ -22,7 +22,7 @@ import { ContainerSummary } from "@/lib/api/types";
 import { pluralize, runBulkAction, type BulkActionOutcome } from "@/lib/bulk-action";
 
 /** The container mutations shared by the Dashboard and Containers tables. */
-export type ContainerAction = "start" | "stop" | "restart" | "rebuild" | "remove";
+type ContainerAction = "start" | "stop" | "restart" | "rebuild" | "remove";
 
 const PAST_TENSE: Record<ContainerAction, string> = {
   start: "Started",
@@ -170,7 +170,7 @@ export function useContainerActions() {
       onProgress: (n) => setProgress(action + " · " + n + " of " + containers.length),
       verb: PAST_TENSE[action],
       noun: "container",
-      ...(context ? { context } : {}),
+      context,
     }).finally(async () => {
       setProgress("");
       await invalidateContainerQueries(queryClient);

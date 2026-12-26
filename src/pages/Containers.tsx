@@ -5,8 +5,7 @@ import { toast } from "sonner";
 import { MonitoringRow } from "@/components/MonitoringRow";
 import { GroupRow } from "@/components/GroupRow";
 import { ApiState } from "@/components/ApiState";
-import { ContainerActionButtons } from "@/components/ContainerActionButtons";
-import { ContainerNameLink } from "@/components/ContainerNameLink";
+import { ContainerActionButtons, type ContainerActionButtonsAction } from "@/components/ContainerActionButtons";
 import { PortLinks } from "@/components/PortLinks";
 import { ContainerLogs } from "@/components/ContainerLogs";
 import { ContainerExec } from "@/components/ContainerExec";
@@ -122,8 +121,13 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
     progress,
   );
   const [retry, setRetry] = useState<"start" | "stop" | "restart" | "remove" | null>(null);
+  const closePanelsFor = (removed: ContainerSummary[]) => {
+    const ids = new Set(removed.map((c) => c.id));
+    if (logsContainer && ids.has(logsContainer.id)) setLogsContainer(null);
+    if (terminalContainer && ids.has(terminalContainer.id)) setTerminalContainer(null);
+  };
   const handleAction = async (
-    action: "start" | "stop" | "restart" | "remove" | "logs" | "terminal" | "rebuild",
+    action: ContainerActionButtonsAction,
     container: ContainerSummary,
   ) => {
     if (action === "logs") {
@@ -140,10 +144,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
 
     const succeeded = await runAction(action, container);
 
-    if (succeeded && action === "remove" && terminalContainer?.id === container.id) setTerminalContainer(null);
-    if (succeeded && action === "remove" && logsContainer?.id === container.id) {
-      setLogsContainer(null);
-    }
+    if (succeeded && action === "remove") closePanelsFor([container]);
   };
 
   const handleRunContainer = async (payload: RunContainerPayload) => {
@@ -181,11 +182,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
 
       await removeComposeProjectMutation.mutateAsync({ project, ids: labeledContainers.map((c) => c.id) });
 
-      if (logsContainer && labeledContainers.some((container) => container.id === logsContainer.id)) {
-        setLogsContainer(null);
-      }
-
-      if (terminalContainer && labeledContainers.some((c) => c.id === terminalContainer.id)) setTerminalContainer(null);
+      closePanelsFor(labeledContainers);
       toast.success(`Deleted compose stack ${project}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Compose stack action failed";
@@ -207,16 +204,7 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
       return;
     }
 
-    if (
-      action === "remove" &&
-      logsContainer &&
-      outcome.succeeded.some((container) => container.id === logsContainer.id)
-    ) {
-      setLogsContainer(null);
-    }
-
-    if (action === "remove" && terminalContainer && outcome.succeeded.some((c) => c.id === terminalContainer.id))
-      setTerminalContainer(null);
+    if (action === "remove") closePanelsFor(outcome.succeeded);
     selection.replace(outcome.failed.map((c) => c.id));
     setFailures(outcome.failed.map((c) => c.name));
     setRetry(outcome.failed.length ? action : null);
@@ -251,7 +239,13 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
             />
           </td>
           <td>
-            <ContainerNameLink containerId={c.id} containerName={name} displayName={shownName(c, nested)} />
+            <Link
+              to={`/containers/${c.id}`}
+              className="block truncate text-foreground transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-sm"
+              title={name}
+            >
+              {shownName(c, nested)}
+            </Link>
             <button
               type="button"
               id={"monitor-" + c.id}

@@ -97,17 +97,6 @@ export const STATS_POLL_INTERVAL_MS = 5000;
  * chart can show without turning into a smear. */
 const STATS_HISTORY_LIMIT = 24;
 
-/**
- * The stats endpoint answers with a single point-in-time sample, so history is
- * accumulated here, in the client, from repeated polls. It lives in the hook
- * rather than the Stats tab because it is query-lifecycle state: it resets when
- * the query key's container changes, and the polling stops when the last
- * observer unmounts — mount the hook only where the samples are on screen.
- *
- * ponytail: history is per mount and in memory, so leaving the Stats tab throws
- * it away. Persist it in the query cache (or stream stats from the server) if
- * anyone wants history that survives a tab switch.
- */
 /** The run whose samples are shown, and the runs it replaced: those never come back. */
 type RunTracker = { current: string | undefined; retired: string[] };
 
@@ -120,6 +109,12 @@ function advanceRun(runs: RunTracker, run: string | undefined): RunTracker {
   return { current: run, retired: runs.current === undefined ? runs.retired : [...runs.retired, runs.current] };
 }
 
+/**
+ * Samples accumulate in the client from repeated polls and reset when the
+ * container changes. Mount only where the samples are shown: polling stops with
+ * the last observer.
+ * shortcut: history is in memory per mount, so leaving the Stats tab drops it; persist it in the query cache if it must survive a tab switch.
+ */
 /** `startedAt` is the run the details report. A restart moves the shown run on whether the details or a polled
  * sample (a restart outside DockLite) report it first, and samples of a replaced run are left out. */
 export function useContainerStatsHistory(

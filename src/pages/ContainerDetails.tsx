@@ -34,36 +34,27 @@ export default function ContainerDetails() {
   useEffect(() => {
     if (detailsQuery.data) document.title = detailsQuery.data.summary.name + " · " + activeTab + " · DockLite";
   }, [detailsQuery.data, activeTab]);
+  const frame = (title: string, description: string) => (
+    <div className="p-4 md:p-6">
+      <ApiState title={title} description={description} />
+    </div>
+  );
+
   if (engineQuery.error || detailsQuery.error) {
-    return (
-      <div className="p-4 md:p-6">
-        <ApiState
-          title="Unable to load container details"
-          description="DockLite could not fetch container detail data from the selected engine."
-        />
-      </div>
+    return frame(
+      "Unable to load container details",
+      "DockLite could not fetch container detail data from the selected engine.",
     );
   }
 
   if (isLoading) {
-    return (
-      <div className="p-4 md:p-6">
-        <ApiState title="Loading container details" description="DockLite is fetching container detail data." />
-      </div>
-    );
+    return frame("Loading container details", "DockLite is fetching container detail data.");
   }
 
   const details = detailsQuery.data;
 
   if (!details) {
-    return (
-      <div className="p-4 md:p-6">
-        <ApiState
-          title="Container not found"
-          description="DockLite could not resolve that container on the selected engine."
-        />
-      </div>
-    );
+    return frame("Container not found", "DockLite could not resolve that container on the selected engine.");
   }
 
   const handleAction = async (action: ContainerActionButtonsAction, container: ContainerSummary) => {

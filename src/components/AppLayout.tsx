@@ -91,7 +91,7 @@ export function AppLayout() {
                 <Menu className="h-4 w-4" />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-[18rem] p-0">
+            <SheetContent className="w-[18rem] p-0">
               <SheetHeader className="sr-only">
                 <SheetTitle>Navigation menu</SheetTitle>
                 <SheetDescription>Browse DockLite pages and inspect Docker engine status.</SheetDescription>

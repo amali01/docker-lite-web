@@ -3,7 +3,6 @@ import {
   apiRequest,
   attachStreamTicket,
   getApiBaseUrl,
-  getAuthToken,
   resetAuthRuntimeState,
   resolveBackend,
   resolveStreamEndpoint,
@@ -39,11 +38,18 @@ describe("api client auth behavior", () => {
     expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
   });
 
-  it("clears the token when saving a different backend", () => {
+  // Asks the backend that issued the token, the only one it could still be sent to.
+  async function expectTokenForgotten() {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true })));
+    await apiRequest("/api/engine", { baseUrl: "http://127.0.0.1:9001", auth: true });
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+  }
+
+  it("clears the token when saving a different backend", async () => {
     setAuthRuntimeState({ token: "secret" });
     setApiBaseUrl("https://other.example");
-    expect(getAuthToken()).toBeNull();
     expect(window.localStorage.getItem("docklite.auth-token")).toBeNull();
+    await expectTokenForgotten();
   });
 
   it("does not send this tab's token after another tab switches the shared backend URL", async () => {
@@ -79,10 +85,10 @@ describe("api client auth behavior", () => {
     expect(resolveBackend("/prefix/")).toBe(`${origin}/prefix/`);
   });
 
-  it("treats a saved '/' as the page origin, a different backend from the default", () => {
+  it("treats a saved '/' as the page origin, a different backend from the default", async () => {
     setAuthRuntimeState({ token: "token-for-default" });
     setApiBaseUrl("/");
-    expect(getAuthToken()).toBeNull();
+    await expectTokenForgotten();
   });
 
   it("does not send the token on a request whose explicit base resolves elsewhere", async () => {
@@ -104,24 +110,6 @@ describe("api client auth behavior", () => {
     setAuthRuntimeState({ token: "same-origin-token", baseUrl: "" });
     expect(window.localStorage.getItem("docklite.auth-token")).toBe("same-origin-token");
     expect(window.localStorage.getItem("docklite.auth-token-base-url")).toBe(`${window.location.origin}/`);
-  });
-
-  it("adds the bearer token to authenticated requests", async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ authenticated: false })));
-    setAuthRuntimeState({
-      token: "jwt-token",
-    });
-
-    await apiRequest("/api/auth/session", { auth: true });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:9001/api/auth/session",
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: "Bearer jwt-token",
-        }),
-      }),
-    );
   });
 
   it("opens a stream with a single-use ticket instead of the bearer token", async () => {

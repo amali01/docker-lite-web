@@ -16,9 +16,8 @@ import {
 const MAX_LISTED_ITEMS = 8;
 
 /**
- * "Delete volume" for one, "Delete 3 volumes" for several — the title and the
- * confirm button share it so they never disagree about what is at stake, and a
- * single item never reads as the stilted "Delete 1 volume".
+ * "Delete volume" or "Delete 3 volumes". The title and the confirm button share
+ * it, so they cannot disagree about what is at stake.
  */
 export function destructiveActionLabel(verb: string, count: number, noun: string) {
   return count === 1 ? `${verb} ${noun}` : `${verb} ${count} ${noun}s`;
@@ -31,8 +30,7 @@ export interface DestructiveConfirmation {
   description: string;
   /**
    * The exact resources at stake, listed so the user can check them before
-   * confirming. Always populated — a confirmation that cannot name what it is
-   * about to destroy is the "Are you sure?" this dialog exists to replace.
+   * confirming. Always populated.
    */
   items: string[];
   /** What cannot be undone. Omit only where nothing is actually lost. */
@@ -50,17 +48,9 @@ interface ConfirmDestructiveDialogProps {
 }
 
 /**
- * The one confirmation every destructive action in DockLite goes through.
- *
- * Shape follows `PromptDialog`: a thin wrapper over the shadcn primitive that
- * the pages drive with props, so the copy stays at the call site where the
- * specifics are known. Built on `AlertDialog` rather than `Dialog` because the
- * primitive already gives us the things that matter most here — the focus trap,
- * Escape to cancel, `role="alertdialog"` wired to the title and description,
- * and opening focus on Cancel rather than the destructive button.
- *
- * Reach for it only for actions that destroy something. Confirming a start or a
- * restart just teaches people to click through the ones that matter.
+ * The one confirmation every destructive action goes through. Shaped like
+ * PromptDialog. Built on AlertDialog for the focus trap, Escape and the
+ * alertdialog role. Use it only for actions that destroy something.
  */
 export function ConfirmDestructiveDialog({ request, open, onConfirm, onCancel }: ConfirmDestructiveDialogProps) {
   const label = useContext(TargetLabel);

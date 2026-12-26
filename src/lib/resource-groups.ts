@@ -12,10 +12,9 @@ import { inferComposeProjectFromName } from "./compose-project";
  * (per-resource skip/label rule) and `getId` (per-resource identity).
  */
 
-export type ResourceRowEntry<T> = { type: "group"; project: string; items: T[] } | { type: "item"; item: T };
+type ResourceRowEntry<T> = { type: "group"; project: string; items: T[] } | { type: "item"; item: T };
 
-// Re-exported for existing consumers (`src/pages/*`, tests) — the heuristic
-// itself now lives in `./compose-project`.
+// Re-exported for existing consumers.
 export { inferComposeProjectFromName };
 
 /**
@@ -123,12 +122,12 @@ export function sortByName<T>(
   return keepGroupsTogether(sorted, getProject);
 }
 
-export interface GroupSelectionState {
+interface GroupSelectionState {
   allSelected: boolean;
   partiallySelected: boolean;
 }
 
-export interface UseResourceGroupsResult<T> {
+interface UseResourceGroupsResult<T> {
   rowEntries: ResourceRowEntry<T>[];
   expandedGroups: Record<string, boolean>;
   toggleGroup: (project: string) => void;
@@ -136,13 +135,9 @@ export interface UseResourceGroupsResult<T> {
 }
 
 /**
- * React binding around the row construction: memoizes the grouped rows, keeps
- * an expand/collapse map that defaults new groups to expanded and prunes groups
- * that disappear (unless the map is persisted), and derives group-level selection state from the caller's
- * current selected ids.
- *
- * `getProject` must be a stable reference (define it at module scope) — it is a
- * memoization dependency for the grouped rows.
+ * React binding for the row construction: memoizes the grouped rows, tracks
+ * expanded groups (new groups start expanded) and group selection. `getProject`
+ * must be a stable reference, defined at module scope.
  */
 export function useResourceGroups<T>({
   items,

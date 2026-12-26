@@ -9,10 +9,10 @@ import {
   testEngineTarget,
   updateEngineTarget,
 } from "@/lib/api/resources";
-import type { CreateEngineTargetPayload, TestEngineTargetPayload, UpdateEngineTargetPayload } from "@/lib/api/types";
+import type { TestEngineTargetPayload, UpdateEngineTargetPayload } from "@/lib/api/types";
 
 export const engineQueryKey = ["engine"] as const;
-export const engineTargetsQueryKey = ["engine-targets"] as const;
+const engineTargetsQueryKey = ["engine-targets"] as const;
 
 export function useEngineInfo() {
   return useQuery({
@@ -42,60 +42,42 @@ function invalidateEngineTargets(queryClient: ReturnType<typeof useQueryClient>)
   return queryClient.invalidateQueries({ queryKey: engineTargetsQueryKey });
 }
 
-export function useCreateEngineTarget() {
+function useEngineMutation<TData, TVariables>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+  invalidate: (queryClient: ReturnType<typeof useQueryClient>) => Promise<unknown>,
+) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload: CreateEngineTargetPayload) => createEngineTarget(payload),
+    mutationFn,
     onSuccess: async () => {
-      await invalidateEngineState(queryClient);
+      await invalidate(queryClient);
     },
   });
+}
+
+export function useCreateEngineTarget() {
+  return useEngineMutation(createEngineTarget, invalidateEngineState);
 }
 
 export function useUpdateEngineTarget() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ targetId, payload }: { targetId: string; payload: UpdateEngineTargetPayload }) =>
+  return useEngineMutation(
+    ({ targetId, payload }: { targetId: string; payload: UpdateEngineTargetPayload }) =>
       updateEngineTarget(targetId, payload),
-    onSuccess: async () => {
-      await invalidateEngineState(queryClient);
-    },
-  });
+    invalidateEngineState,
+  );
 }
 
 export function useDeleteEngineTarget() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: deleteEngineTarget,
-    onSuccess: async () => {
-      await invalidateEngineState(queryClient);
-    },
-  });
+  return useEngineMutation(deleteEngineTarget, invalidateEngineState);
 }
 
 export function useTestEngineTarget() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (payload: TestEngineTargetPayload) => testEngineTarget(payload),
-    onSuccess: async () => {
-      await invalidateEngineTargets(queryClient);
-    },
-  });
+  return useEngineMutation((payload: TestEngineTargetPayload) => testEngineTarget(payload), invalidateEngineTargets);
 }
 
 export function useRetestEngineTarget() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: retestEngineTarget,
-    onSuccess: async () => {
-      await invalidateEngineTargets(queryClient);
-    },
-  });
+  return useEngineMutation(retestEngineTarget, invalidateEngineTargets);
 }
 
 export function useTestEngineConnection() {

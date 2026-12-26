@@ -43,13 +43,9 @@ import type {
 } from "@/lib/api/types";
 
 /**
- * The public target projection redacts every credential setting (it exposes
- * only `endpoint`), so the edit form cannot show what an existing target is
- * configured with. Those fields start in an explicit "keep" state instead of a
- * plausible-looking default: `"keep"` for the two mode selects, `""` for the
- * path and port inputs. `buildUpdatePayload` omits anything still in that
- * state, so the server's `payload.x ?? stored.x` merge preserves the stored
- * value rather than being overwritten by a default the user never chose.
+ * The public target redacts credential settings, so the edit form starts those
+ * fields in a "keep" state. buildUpdatePayload omits them, and the server keeps
+ * the stored value.
  */
 const KEEP_CURRENT = "keep";
 
@@ -193,9 +189,8 @@ function buildCreatePayload(draft: EngineTargetDraft): CreateEngineTargetPayload
 }
 
 /**
- * Only send what the user actually supplied. A field left in its "keep" state
- * is omitted so the server keeps the stored value; sending a default here is
- * how renaming an mTLS target used to silently turn client certificates off.
+ * Only send what the user supplied: a field in its "keep" state is omitted, so
+ * the server keeps the stored value. A default sent here would overwrite it.
  */
 function buildUpdatePayload(draft: EngineTargetDraft): UpdateEngineTargetPayload {
   if (draft.kind === "local") {
@@ -275,6 +270,22 @@ function validateDraft(draft: EngineTargetDraft, isEditing: boolean) {
   }
 }
 
+function Field({
+  label,
+  id,
+  wrapperClassName,
+  ...props
+}: React.ComponentProps<typeof Input> & { label: string; wrapperClassName?: string }) {
+  return (
+    <div className={wrapperClassName}>
+      <Label htmlFor={id} className="mb-1 block text-xs font-mono text-muted-foreground">
+        {label}
+      </Label>
+      <Input id={id} className="h-9 border-border bg-background font-mono text-sm" {...props} />
+    </div>
+  );
+}
+
 export default function DockerSettings() {
   const queryClient = useQueryClient();
   const engineQuery = useEngineInfo();
@@ -309,14 +320,6 @@ export default function DockerSettings() {
     testTargetMutation.isPending ||
     retestTargetMutation.isPending;
   const authBusy = updateCredentialsMutation.isPending || setLoginRequiredMutation.isPending;
-
-  const backendBaseUrlId = "backend-base-url";
-  const loginRequiredId = "require-login";
-  const engineGroupLabelId = "docker-engine-label";
-  const dockerEndpointId = "docker-endpoint";
-  const apiVersionId = "docker-api-version";
-  const adminUsernameId = "admin-username";
-  const adminPasswordId = "admin-password";
 
   const selectedTarget =
     engineTargets.find((target) => target.id === engine?.selectedEngineId) ??
@@ -434,20 +437,15 @@ export default function DockerSettings() {
         </div>
 
         <div className="space-y-4">
-          <div>
-            <Label htmlFor={backendBaseUrlId} className="mb-1 block text-xs font-mono text-muted-foreground">
-              Backend Base URL
-            </Label>
-            <Input
-              id={backendBaseUrlId}
-              value={apiBaseUrl}
-              onChange={(event) => setApiBaseUrlState(event.target.value)}
-              className="h-9 border-border bg-background font-mono text-sm"
-            />
-          </div>
+          <Field
+            label="Backend Base URL"
+            id="backend-base-url"
+            value={apiBaseUrl}
+            onChange={(event) => setApiBaseUrlState(event.target.value)}
+          />
 
           <div>
-            <Label id={engineGroupLabelId} className="mb-1 block text-xs font-mono text-muted-foreground">
+            <Label id="docker-engine-label" className="mb-1 block text-xs font-mono text-muted-foreground">
               Docker Engine
             </Label>
             {engineTargets.length > 0 ? (
@@ -455,7 +453,7 @@ export default function DockerSettings() {
                 type="single"
                 value={engine?.selectedEngineId}
                 className="flex flex-wrap justify-start"
-                aria-labelledby={engineGroupLabelId}
+                aria-labelledby="docker-engine-label"
                 onValueChange={async (value) => {
                   if (!value || value === engine?.selectedEngineId) {
                     return;
@@ -488,28 +486,8 @@ export default function DockerSettings() {
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
-            <div>
-              <Label htmlFor={dockerEndpointId} className="mb-1 block text-xs font-mono text-muted-foreground">
-                Docker Endpoint
-              </Label>
-              <Input
-                id={dockerEndpointId}
-                value={engine?.endpoint ?? "unknown"}
-                className="h-9 border-border bg-background font-mono text-sm"
-                readOnly
-              />
-            </div>
-            <div>
-              <Label htmlFor={apiVersionId} className="mb-1 block text-xs font-mono text-muted-foreground">
-                API Version
-              </Label>
-              <Input
-                id={apiVersionId}
-                value={engine?.apiVersion ?? "unknown"}
-                className="h-9 border-border bg-background font-mono text-sm"
-                readOnly
-              />
-            </div>
+            <Field label="Docker Endpoint" id="docker-endpoint" value={engine?.endpoint ?? "unknown"} readOnly />
+            <Field label="API Version" id="docker-api-version" value={engine?.apiVersion ?? "unknown"} readOnly />
           </div>
 
           {selectedTarget ? (
@@ -774,74 +752,55 @@ export default function DockerSettings() {
               </Select>
             </div>
 
-            <div>
-              <Label htmlFor="target-label" className="mb-1 block text-xs font-mono text-muted-foreground">
-                Label
-              </Label>
-              <Input
-                id="target-label"
-                value={draft.label}
-                onChange={(event) => updateDraft({ label: event.target.value })}
-                className="h-9 border-border bg-background font-mono text-sm"
-                placeholder={
-                  draft.kind === "local" ? "System Docker" : draft.kind === "ssh" ? "Prod Server" : "Staging TLS"
-                }
-              />
-            </div>
+            <Field
+              label="Label"
+              id="target-label"
+              value={draft.label}
+              onChange={(event) => updateDraft({ label: event.target.value })}
+              placeholder={
+                draft.kind === "local" ? "System Docker" : draft.kind === "ssh" ? "Prod Server" : "Staging TLS"
+              }
+            />
 
             {draft.kind === "local" ? (
-              <div className="md:col-span-2">
-                <Label htmlFor="target-socket-path" className="mb-1 block text-xs font-mono text-muted-foreground">
-                  Socket Path
-                </Label>
-                <Input
-                  id="target-socket-path"
-                  value={draft.socketPath}
-                  onChange={(event) => updateDraft({ socketPath: event.target.value })}
-                  className="h-9 border-border bg-background font-mono text-sm"
-                  placeholder="/var/run/docker.sock"
+              <Field
+                label="Socket Path"
+                wrapperClassName="md:col-span-2"
+                id="target-socket-path"
+                value={draft.socketPath}
+                onChange={(event) => updateDraft({ socketPath: event.target.value })}
+                placeholder="/var/run/docker.sock"
+              />
+            ) : null}
+
+            {draft.kind !== "local" ? (
+              <>
+                <Field
+                  label="Host"
+                  id="target-host"
+                  value={draft.host}
+                  onChange={(event) => updateDraft({ host: event.target.value })}
+                  placeholder={draft.kind === "ssh" ? "prod.example.internal" : "staging.example.internal"}
                 />
-              </div>
+                <Field
+                  label="Port"
+                  id="target-port"
+                  value={draft.port}
+                  onChange={(event) => updateDraft({ port: event.target.value })}
+                  placeholder={isEditing ? "Keep current port" : draft.kind === "ssh" ? "22" : "2376"}
+                />
+              </>
             ) : null}
 
             {draft.kind === "ssh" ? (
               <>
-                <div>
-                  <Label htmlFor="target-host" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    Host
-                  </Label>
-                  <Input
-                    id="target-host"
-                    value={draft.host}
-                    onChange={(event) => updateDraft({ host: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder="prod.example.internal"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="target-port" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    Port
-                  </Label>
-                  <Input
-                    id="target-port"
-                    value={draft.port}
-                    onChange={(event) => updateDraft({ port: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder={isEditing ? "Keep current port" : "22"}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="target-username" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    Username
-                  </Label>
-                  <Input
-                    id="target-username"
-                    value={draft.username}
-                    onChange={(event) => updateDraft({ username: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder="ops"
-                  />
-                </div>
+                <Field
+                  label="Username"
+                  id="target-username"
+                  value={draft.username}
+                  onChange={(event) => updateDraft({ username: event.target.value })}
+                  placeholder="ops"
+                />
                 <div>
                   <Label htmlFor="target-auth-mode" className="mb-1 block text-xs font-mono text-muted-foreground">
                     Auth Mode
@@ -917,30 +876,6 @@ export default function DockerSettings() {
             {draft.kind === "tcpTls" ? (
               <>
                 <div>
-                  <Label htmlFor="target-host" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    Host
-                  </Label>
-                  <Input
-                    id="target-host"
-                    value={draft.host}
-                    onChange={(event) => updateDraft({ host: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder="staging.example.internal"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="target-port" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    Port
-                  </Label>
-                  <Input
-                    id="target-port"
-                    value={draft.port}
-                    onChange={(event) => updateDraft({ port: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder={isEditing ? "Keep current port" : "2376"}
-                  />
-                </div>
-                <div>
                   <Label htmlFor="target-tls-mode" className="mb-1 block text-xs font-mono text-muted-foreground">
                     TLS Mode
                   </Label>
@@ -962,44 +897,30 @@ export default function DockerSettings() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
-                  <Label htmlFor="target-server-name" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    Server Name
-                  </Label>
-                  <Input
-                    id="target-server-name"
-                    value={draft.serverName}
-                    onChange={(event) => updateDraft({ serverName: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder={isEditing ? "Keep current value" : "Optional"}
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <Label htmlFor="target-ca-path" className="mb-1 block text-xs font-mono text-muted-foreground">
-                    CA Certificate Path
-                  </Label>
-                  <Input
-                    id="target-ca-path"
-                    value={draft.caPath}
-                    onChange={(event) => updateDraft({ caPath: event.target.value })}
-                    className="h-9 border-border bg-background font-mono text-sm"
-                    placeholder={isEditing ? "Keep current path" : "/etc/docklite/ca.pem"}
-                  />
-                </div>
+                <Field
+                  label="Server Name"
+                  id="target-server-name"
+                  value={draft.serverName}
+                  onChange={(event) => updateDraft({ serverName: event.target.value })}
+                  placeholder={isEditing ? "Keep current value" : "Optional"}
+                />
+                <Field
+                  label="CA Certificate Path"
+                  wrapperClassName="md:col-span-2"
+                  id="target-ca-path"
+                  value={draft.caPath}
+                  onChange={(event) => updateDraft({ caPath: event.target.value })}
+                  placeholder={isEditing ? "Keep current path" : "/etc/docklite/ca.pem"}
+                />
                 {draft.tlsMode === "mtls" ? (
                   <>
-                    <div>
-                      <Label htmlFor="target-cert-path" className="mb-1 block text-xs font-mono text-muted-foreground">
-                        Client Certificate Path
-                      </Label>
-                      <Input
-                        id="target-cert-path"
-                        value={draft.certPath}
-                        onChange={(event) => updateDraft({ certPath: event.target.value })}
-                        className="h-9 border-border bg-background font-mono text-sm"
-                        placeholder={isEditing ? "Keep current path" : "/etc/docklite/cert.pem"}
-                      />
-                    </div>
+                    <Field
+                      label="Client Certificate Path"
+                      id="target-cert-path"
+                      value={draft.certPath}
+                      onChange={(event) => updateDraft({ certPath: event.target.value })}
+                      placeholder={isEditing ? "Keep current path" : "/etc/docklite/cert.pem"}
+                    />
                     <div>
                       <Label
                         htmlFor="target-tls-key-path"
@@ -1059,31 +980,21 @@ export default function DockerSettings() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <Label htmlFor={adminUsernameId} className="mb-1 block text-xs font-mono text-muted-foreground">
-                  Admin Username
-                </Label>
-                <Input
-                  id={adminUsernameId}
-                  value={adminUsername}
-                  onChange={(event) => setAdminUsername(event.target.value)}
-                  className="h-9 border-border bg-background font-mono text-sm"
-                />
-              </div>
+              <Field
+                label="Admin Username"
+                id="admin-username"
+                value={adminUsername}
+                onChange={(event) => setAdminUsername(event.target.value)}
+              />
 
-              <div>
-                <Label htmlFor={adminPasswordId} className="mb-1 block text-xs font-mono text-muted-foreground">
-                  Admin Password
-                </Label>
-                <Input
-                  id={adminPasswordId}
-                  type="password"
-                  autoComplete="new-password"
-                  value={adminPassword}
-                  onChange={(event) => setAdminPassword(event.target.value)}
-                  className="h-9 border-border bg-background font-mono text-sm"
-                />
-              </div>
+              <Field
+                label="Admin Password"
+                id="admin-password"
+                type="password"
+                autoComplete="new-password"
+                value={adminPassword}
+                onChange={(event) => setAdminPassword(event.target.value)}
+              />
             </div>
 
             <p className="text-xs font-mono text-muted-foreground">
@@ -1107,7 +1018,7 @@ export default function DockerSettings() {
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-0.5">
-                  <Label htmlFor={loginRequiredId} className="text-sm font-mono">
+                  <Label htmlFor="require-login" className="text-sm font-mono">
                     Require login
                   </Label>
                   <p className="text-xs text-muted-foreground">
@@ -1115,7 +1026,7 @@ export default function DockerSettings() {
                   </p>
                 </div>
                 <Switch
-                  id={loginRequiredId}
+                  id="require-login"
                   checked={authConfig.loginRequired}
                   disabled={authBusy || (!authConfig.canDisableLogin && authConfig.loginRequired)}
                   onCheckedChange={(next) => {

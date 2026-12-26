@@ -14,11 +14,8 @@ export function pluralize(count: number, noun: string) {
 /**
  * Runs `perform` over every item and reports what actually happened.
  *
- * The pages used to run these loops inside a single `try`, so the first failure
- * abandoned every remaining item and the user was told only that "bulk action
- * failed" — with no hint that the operation was partial. Here a failing item is
- * recorded and the loop carries on; the toast names how many succeeded, how
- * many failed, and why the first failure failed.
+ * A failing item is recorded and the loop carries on, so the toast can report a
+ * partial success: how many worked, how many failed, and why the first failed.
  *
  * Still sequential on purpose: these are Docker daemon mutations, and firing
  * them all at once is a different (and riskier) change.

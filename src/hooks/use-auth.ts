@@ -3,7 +3,7 @@ import { getAuthConfig, getAuthSession, login, logout, setLoginRequired, updateC
 import { resetAuthRuntimeState, setAuthRuntimeState } from "@/lib/api/client";
 import type { AuthLoginPayload, UpdateCredentialsPayload } from "@/lib/api/types";
 
-export const authSessionQueryKey = ["auth-session"] as const;
+const authSessionQueryKey = ["auth-session"] as const;
 export const authConfigQueryKey = ["auth-config"] as const;
 
 export function useAuthSession() {
@@ -20,15 +20,9 @@ export function useAuthSession() {
 
       return session;
     },
-    // The server answers "not authenticated" with a normal 200 body
-    // (authenticated: false) — this query only throws (isError) on a genuine
-    // transport failure (network drop, server restart, 5xx). Those are worth
-    // a few automatic retries rather than immediately reporting the caller as
-    // signed out.
+    // "Not authenticated" comes back as a 200 body, so a throw means a transport
+    // failure: retry twice, then keep polling until the server is back.
     retry: 2,
-    // Keep checking in the background while the last attempt failed, so the
-    // UI recovers on its own once the server/network comes back instead of
-    // requiring a manual reload.
     refetchInterval: (query) => (query.state.status === "error" ? 5000 : false),
   });
 }

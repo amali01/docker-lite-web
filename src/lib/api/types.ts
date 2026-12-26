@@ -45,19 +45,19 @@ export interface SelectEnginePayload {
   targetId: string;
 }
 
-export interface LocalEngineTargetPayload {
+interface LocalEngineTargetPayload {
   kind: "local";
   label: string;
   socketPath: string;
 }
 
-export interface LocalEngineTargetUpdatePayload {
+interface LocalEngineTargetUpdatePayload {
   kind: "local";
   label?: string;
   socketPath?: string;
 }
 
-export interface SshEngineTargetPayload {
+interface SshEngineTargetPayload {
   kind: "ssh";
   label: string;
   host: string;
@@ -69,7 +69,7 @@ export interface SshEngineTargetPayload {
   dockerHostOverride?: string | null;
 }
 
-export interface SshEngineTargetUpdatePayload {
+interface SshEngineTargetUpdatePayload {
   kind: "ssh";
   label?: string;
   host?: string;
@@ -81,7 +81,7 @@ export interface SshEngineTargetUpdatePayload {
   dockerHostOverride?: string | null;
 }
 
-export interface TcpTlsEngineTargetPayload {
+interface TcpTlsEngineTargetPayload {
   kind: "tcpTls";
   label: string;
   host: string;
@@ -93,7 +93,7 @@ export interface TcpTlsEngineTargetPayload {
   keyPath?: string | null;
 }
 
-export interface TcpTlsEngineTargetUpdatePayload {
+interface TcpTlsEngineTargetUpdatePayload {
   kind: "tcpTls";
   label?: string;
   host?: string;
@@ -251,18 +251,18 @@ export interface DiskUsage {
   containerSizes: Record<string, number>;
 }
 
-export interface KeyValueInput {
+interface KeyValueInput {
   key: string;
   value: string;
 }
 
-export interface PortMappingInput {
+interface PortMappingInput {
   host: string;
   container: string;
   protocol?: "tcp" | "udp";
 }
 
-export interface VolumeMountInput {
+interface VolumeMountInput {
   source: string;
   target: string;
   readOnly?: boolean;

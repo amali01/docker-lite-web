@@ -3,7 +3,7 @@ import { useTargetKey } from "@/hooks/use-target";
 import { clearBuildCache, getDiskUsage } from "@/lib/api/resources";
 import type { DiskUsage } from "@/lib/api/types";
 
-export const diskUsageQueryKey = ["disk-usage"] as const;
+const diskUsageQueryKey = ["disk-usage"] as const;
 const clearKey = ["clear-build-cache"] as const;
 
 /** Never polled: the engine measures every volume for this, which takes seconds or more. */

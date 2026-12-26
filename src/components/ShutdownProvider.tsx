@@ -25,16 +25,9 @@ export function ShutdownProvider({ children }: { children: ReactNode }) {
     // Show the terminal screen immediately for responsive feedback.
     setShuttingDown(true);
     void shutdownServer().catch((error: unknown) => {
-      // An HTTP error means the server answered and is still running (e.g. an
-      // expired token → 401), so the terminal screen is wrong: revert and tell
-      // the user. A network error means no response arrived — the server almost
-      // certainly stopped mid-response — so keep the terminal screen as correct.
-      //
-      // The coarse ApiClientError check is sufficient because the two never
-      // overlap here: a non-2xx comes only from requireAuth rejecting BEFORE the
-      // route runs (server stays alive, body completes normally), while the
-      // server only exits AFTER a fully-flushed 202 (shutdown fires on
-      // response "finish"). So no path pairs an HTTP error with server death.
+      // HTTP error: the server answered and is still running, so revert and tell
+      // the user. Network error: the server stopped, so keep the terminal screen.
+      // ApiClientError is enough: the server only exits after a flushed 202.
       if (error instanceof ApiClientError) {
         setShuttingDown(false);
         toast.error("Couldn't shut down DockLite — it's still running. Please try again.");

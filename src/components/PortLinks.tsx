@@ -1,10 +1,6 @@
 import { publishedPortHref } from "@/lib/port-links";
 
-/**
- * A container's port column. Each published port becomes a link to wherever it
- * is actually reachable (see `@/lib/port-links`); anything unpublished, or
- * published somewhere this browser cannot reach, stays plain text.
- */
+/** Published ports link to where they are reachable; anything else stays plain text. */
 export function PortLinks({ ports, engineHost }: { engineHost?: string | null; ports: string | null | undefined }) {
   if (!ports || ports === "—") {
     return <span>—</span>;

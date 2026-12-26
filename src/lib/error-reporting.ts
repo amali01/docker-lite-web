@@ -30,7 +30,7 @@ function send(report: ClientErrorReport) {
 /** For QueryCache/MutationCache `onError`: only server failures and dropped connections, never expected 4xx. */
 export function reportApiError(error: unknown) {
   if (error instanceof ApiClientError && (error.status ?? 0) < 500) return;
-  if (error instanceof Error && (error instanceof ApiClientError || error instanceof TypeError)) {
+  if (error instanceof ApiClientError || error instanceof TypeError) {
     send({ kind: "api", message: error.message, stack: error.stack });
   }
 }

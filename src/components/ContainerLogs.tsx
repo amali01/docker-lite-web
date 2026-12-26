@@ -44,11 +44,8 @@ export function ContainerLogs({ containerId, containerName, onClose }: Container
   // Set when a reconnect replay arrives while paused: on resume, `pending` replaces the view.
   const replaceOnResumeRef = useRef(false);
 
-  // The stream stays open across pause/resume: reopening on resume would make
-  // the server replay its `tail: 500` backlog (server/src/docker/client.ts),
-  // which — with no id/seq field to dedupe on, only time+msg — would either
-  // duplicate the whole backlog or need fragile content-based dedup. Keeping
-  // one connection alive for the component's lifetime sidesteps that entirely.
+  // Stays open across pause/resume: reopening replays the server's tail:500
+  // backlog, and there is no id/seq field to dedupe on.
   useEffect(() => {
     let closed = false;
     let source: EventSource | null = null;

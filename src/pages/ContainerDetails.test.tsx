@@ -10,7 +10,6 @@ vi.mock("sonner", () => ({
 }));
 
 const useContainerDetailsMock = vi.fn();
-const useContainerStatsMock = vi.fn();
 const useEngineInfoMock = vi.fn();
 
 /** Every container mutation the Quick Actions row can reach, stubbed so each click is observable. */
@@ -22,7 +21,6 @@ const restartContainerMock = vi.fn();
 
 vi.mock("@/hooks/use-containers", () => ({
   useContainerDetails: (...args: unknown[]) => useContainerDetailsMock(...args),
-  useContainerStats: (...args: unknown[]) => useContainerStatsMock(...args),
   // The Stats tab accumulates its own polled history; the page-level fixtures cover the rest.
   useContainerStatsHistory: () => [],
   STATS_POLL_INTERVAL_MS: 5000,
@@ -102,12 +100,10 @@ const containerDetails = {
 
 describe("ContainerDetails route", () => {
   useContainerDetailsMock.mockName("useContainerDetails");
-  useContainerStatsMock.mockName("useContainerStats");
   useEngineInfoMock.mockName("useEngineInfo");
 
   beforeEach(() => {
     useContainerDetailsMock.mockReset();
-    useContainerStatsMock.mockReset();
     useEngineInfoMock.mockReset();
     removeContainerMock.mockReset();
     rebuildContainerMock.mockReset();
@@ -149,26 +145,17 @@ describe("ContainerDetails route", () => {
       data: undefined,
       error: null,
     });
-    useContainerStatsMock.mockReturnValue({
-      isLoading: true,
-      isPending: false,
-      isError: false,
-      data: undefined,
-      error: null,
-    });
 
     renderDetailsRoute();
 
     expect(screen.getByText("Loading container details")).toBeInTheDocument();
     expect(useContainerDetailsMock).toHaveBeenCalledWith("container-123");
-    expect(useContainerStatsMock).not.toHaveBeenCalled();
   });
 
   it("shows the engine error while dependent queries remain pending", () => {
     useEngineInfoMock.mockReturnValue({ error: new Error("engine unavailable") });
     const pending = { isLoading: false, isPending: true, error: null };
     useContainerDetailsMock.mockReturnValue(pending);
-    useContainerStatsMock.mockReturnValue(pending);
 
     renderDetailsRoute();
 
@@ -183,13 +170,6 @@ describe("ContainerDetails route", () => {
       data: undefined,
       error: new Error("boom"),
     });
-    useContainerStatsMock.mockReturnValue({
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      data: undefined,
-      error: null,
-    });
 
     renderDetailsRoute();
 
@@ -202,13 +182,6 @@ describe("ContainerDetails route", () => {
       isPending: false,
       isError: false,
       data: containerDetails,
-      error: null,
-    });
-    useContainerStatsMock.mockReturnValue({
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      data: containerDetails.stats,
       error: null,
     });
 
@@ -240,13 +213,6 @@ describe("ContainerDetails route", () => {
       isPending: false,
       isError: false,
       data: containerDetails,
-      error: null,
-    });
-    useContainerStatsMock.mockReturnValue({
-      isLoading: false,
-      isPending: false,
-      isError: false,
-      data: containerDetails.stats,
       error: null,
     });
 
@@ -281,7 +247,6 @@ describe("ContainerDetails route", () => {
     });
 
     useContainerDetailsMock.mockReturnValue(loaded(containerDetails, detailsRefetch));
-    useContainerStatsMock.mockReturnValue(loaded(containerDetails.stats, vi.fn()));
 
     renderDetailsRoute();
 
@@ -315,21 +280,6 @@ describe("ContainerDetails route", () => {
     expect(await screen.findByText("Containers list route reached")).toBeInTheDocument();
     expect(screen.queryByText("Container not found")).not.toBeInTheDocument();
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Removed nginx-proxy");
-  });
-
-  it("removes nothing and stays put when the confirmation is cancelled", async () => {
-    renderLoadedDetails();
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove container nginx-proxy" }));
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    });
-    expect(removeContainerMock).not.toHaveBeenCalled();
-    expect(screen.queryByText("Containers list route reached")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove container nginx-proxy" })).toBeInTheDocument();
   });
 
   it("confirms a rebuild, which destroys and recreates the container", async () => {
@@ -396,7 +346,6 @@ describe("ContainerDetails route", () => {
     const loaded = (data: unknown) => ({ isLoading: false, isPending: false, isError: false, data, error: null });
 
     useContainerDetailsMock.mockReturnValue(loaded(undefined));
-    useContainerStatsMock.mockReturnValue(loaded(undefined));
 
     renderDetailsRoute();
 

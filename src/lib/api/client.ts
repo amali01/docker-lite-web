@@ -70,10 +70,6 @@ export function resetAuthRuntimeState() {
   setAuthRuntimeState({ token: null });
 }
 
-export function getAuthToken() {
-  return authRuntimeState.token;
-}
-
 export function getApiBaseUrl() {
   if (typeof window === "undefined") {
     return DEFAULT_API_BASE_URL;

@@ -33,7 +33,6 @@ export default function Networks() {
   const createMutation = useCreateNetwork();
   const removeMutation = useRemoveNetwork();
   const { confirm, confirmationDialog } = useConfirmDestructive();
-  const defaultNetworks = DEFAULT_NETWORKS;
 
   const networks = networksQuery.data ?? [];
 
@@ -94,7 +93,7 @@ export default function Networks() {
 
   // Docker's built-in networks cannot be removed, so they never enter a batch —
   // and the confirmation must count what will actually go, not what was ticked.
-  const removable = (items: NetworkSummary[]) => items.filter((network) => !defaultNetworks.includes(network.name));
+  const removable = (items: NetworkSummary[]) => items.filter((network) => !DEFAULT_NETWORKS.includes(network.name));
 
   const removeNetworks = (items: NetworkSummary[], project?: string) =>
     runBulkAction(removable(items), (network) => removeNetwork(network.id), {

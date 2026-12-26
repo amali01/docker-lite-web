@@ -17,14 +17,7 @@ export const mockContainers: ContainerSummary[] = [
 ];
 
 function buildContainerDetails(summary: ContainerSummary, detail: Pick<ContainerDetails, "mounts" | "ports" | "labels" | "inspect" | "stats">): ContainerDetails {
-  return {
-    summary,
-    mounts: detail.mounts,
-    ports: detail.ports,
-    labels: detail.labels,
-    inspect: detail.inspect,
-    stats: detail.stats,
-  };
+  return { summary, ...detail };
 }
 
 export const mockContainerDetails: Record<string, ContainerDetails> = {

@@ -82,7 +82,7 @@ export function ContainerExec({ containerId, containerName, onClose, mock }: Con
         term.write("\r\n\x1b[31m[Terminal connection error]\x1b[0m\r\n");
       };
 
-      const dataSubscription = term.onData((data) => {
+      term.onData((data) => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(data);
         }
@@ -103,13 +103,6 @@ export function ContainerExec({ containerId, containerName, onClose, mock }: Con
       if (typeof ResizeObserver !== "undefined" && terminalRef.current) {
         observer = new ResizeObserver(handleResize);
         observer.observe(terminalRef.current);
-      }
-
-      if (closed) {
-        dataSubscription.dispose();
-        window.removeEventListener("resize", handleResize);
-        ws.close();
-        term.dispose();
       }
     })().catch(() => {
       if (!closed && terminalRef.current) {

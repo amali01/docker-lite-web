@@ -42,16 +42,10 @@ function ProtectedRoutes() {
 
   const session = authSession.data;
 
-  // A failed session fetch (network drop, server restart) is not the same as
-  // a real "not authenticated" response — the server always answers that with
-  // a normal 200 body, never a thrown/rejected request. Treating a transient
-  // error as a sign-out would bounce an authenticated user to /login and
-  // discard whatever they were doing, so only navigate away on an actual
-  // authenticated: false response.
+  // Only an explicit authenticated: false navigates away. A failed fetch (network
+  // drop, restart) keeps the last known-good UI.
   if (authSession.isError) {
     if (session?.authenticated) {
-      // Stale-but-authenticated: keep showing the last known-good UI instead
-      // of silently pretending the user signed out.
       return (
         <>
           <ReconnectingBanner />

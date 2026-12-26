@@ -16,7 +16,6 @@ export type ContainerActionButtonsAction = "start" | "stop" | "restart" | "rebui
 interface ContainerActionButtonsProps {
   container: ContainerSummary;
   disabled?: boolean;
-  compact?: boolean;
   logsActive?: boolean;
   terminalActive?: boolean;
   /** The container detail page renders this row too, where a link to the route already open goes nowhere. */
@@ -27,7 +26,6 @@ interface ContainerActionButtonsProps {
 export function ContainerActionButtons({
   container,
   disabled = false,
-  compact = false,
   logsActive,
   terminalActive,
   showDetailsLink = true,
@@ -44,12 +42,12 @@ export function ContainerActionButtons({
   ];
   const buttonClassName = cn(
     "rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    compact ? "p-2.5 md:p-2" : "p-2",
+    "p-2",
   );
-  const iconClassName = compact ? "w-3 h-3 md:w-3.5 md:h-3.5" : "w-3.5 h-3.5";
+  const iconClassName = "w-3.5 h-3.5";
 
   return (
-    <div className={cn("row-actions flex items-center justify-end", compact ? "gap-0.5 md:gap-1" : "gap-1")}>
+    <div className="row-actions flex items-center justify-end gap-1">
       {showDetailsLink ? (
         <Link
           to={`/containers/${container.id}`}

@@ -35,6 +35,34 @@ function missingHalf(first: string, second: string): "first" | "second" | null {
   return first.trim() ? "second" : "first";
 }
 
+function ListHeader({ label, onAdd }: { label: string; onAdd: () => void }) {
+  return (
+    <div className="flex items-center justify-between mb-1.5">
+      <label className="text-xs font-mono text-muted-foreground">{label}</label>
+      <button
+        type="button"
+        onClick={onAdd}
+        className="text-xs text-primary hover:underline font-mono flex items-center gap-0.5"
+      >
+        <Plus className="w-3 h-3" /> Add
+      </button>
+    </div>
+  );
+}
+
+function RemoveRowButton({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onRemove}
+      className="p-1 text-muted-foreground hover:text-destructive"
+    >
+      <Trash2 className="w-3.5 h-3.5" />
+    </button>
+  );
+}
+
 export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunContainerDialogProps) {
   const [imageName, setImageName] = useState("");
   const [containerName, setContainerName] = useState("");
@@ -150,16 +178,7 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-mono text-muted-foreground">Port Mappings</label>
-              <button
-                type="button"
-                onClick={() => addRow(setPorts, { host: "", container: "" })}
-                className="text-xs text-primary hover:underline font-mono flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3" /> Add
-              </button>
-            </div>
+            <ListHeader label="Port Mappings" onAdd={() => addRow(setPorts, { host: "", container: "" })} />
             <div className="space-y-1.5">
               {ports.map((port, index) => {
                 const missing = showRowErrors ? missingHalf(port.host, port.container) : null;
@@ -193,14 +212,10 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
                         />
                       </label>
                       {ports.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={"Remove Ports row " + (index + 1)}
-                          onClick={() => removeRow(setPorts, index)}
-                          className="p-1 text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <RemoveRowButton
+                          label={"Remove Ports row " + (index + 1)}
+                          onRemove={() => removeRow(setPorts, index)}
+                        />
                       )}
                     </div>
                     {missing && (
@@ -215,16 +230,7 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-mono text-muted-foreground">Environment Variables</label>
-              <button
-                type="button"
-                onClick={() => addRow(setEnvVars, { key: "", value: "" })}
-                className="text-xs text-primary hover:underline font-mono flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3" /> Add
-              </button>
-            </div>
+            <ListHeader label="Environment Variables" onAdd={() => addRow(setEnvVars, { key: "", value: "" })} />
             <div className="space-y-1.5">
               {envVars.map((envVar, index) => (
                 <div key={index} className="flex items-center gap-2 pair-fields">
@@ -256,14 +262,10 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
                     />
                   </label>
                   {envVars.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={"Remove EnvVars row " + (index + 1)}
-                      onClick={() => removeRow(setEnvVars, index)}
-                      className="p-1 text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <RemoveRowButton
+                      label={"Remove EnvVars row " + (index + 1)}
+                      onRemove={() => removeRow(setEnvVars, index)}
+                    />
                   )}
                 </div>
               ))}
@@ -271,16 +273,7 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-mono text-muted-foreground">Volume Mounts</label>
-              <button
-                type="button"
-                onClick={() => addRow(setVolumes, { source: "", target: "" })}
-                className="text-xs text-primary hover:underline font-mono flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3" /> Add
-              </button>
-            </div>
+            <ListHeader label="Volume Mounts" onAdd={() => addRow(setVolumes, { source: "", target: "" })} />
             <div className="space-y-1.5">
               {volumes.map((volume, index) => {
                 const missing = showRowErrors ? missingHalf(volume.source, volume.target) : null;
@@ -314,14 +307,10 @@ export function RunContainerDialog({ open, pending, onOpenChange, onRun }: RunCo
                         />
                       </label>
                       {volumes.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={"Remove Volumes row " + (index + 1)}
-                          onClick={() => removeRow(setVolumes, index)}
-                          className="p-1 text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <RemoveRowButton
+                          label={"Remove Volumes row " + (index + 1)}
+                          onRemove={() => removeRow(setVolumes, index)}
+                        />
                       )}
                     </div>
                     {missing && (

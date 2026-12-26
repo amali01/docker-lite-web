@@ -10,11 +10,7 @@ interface ContainerOverviewTabProps {
   details: ContainerDetails;
   busy?: boolean;
   endpoint?: string;
-  /**
-   * Required on purpose. Quick Actions used to be wired to a `() => {}`
-   * placeholder, so every button here silently did nothing; making the handler
-   * mandatory means a caller cannot reintroduce that by omission.
-   */
+  /** Required: an optional handler would leave these buttons silently inert. */
   onAction: (action: ContainerActionButtonsAction, container: ContainerSummary) => void;
 }
 

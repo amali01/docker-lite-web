@@ -1,7 +1,5 @@
 /**
- * Shared compose-project name heuristic, imported across the client/server
- * trust boundary (see `server/src/auth/middleware.ts` for the established
- * pattern of a server module importing from `src/lib`).
+ * Shared compose-project name heuristic, also imported by the server.
  *
  * This is a DISPLAY-ONLY heuristic: it groups resources whose names share a
  * prefix even when they carry no `com.docker.compose.project` label. It must
