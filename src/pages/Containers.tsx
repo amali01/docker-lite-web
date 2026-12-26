@@ -122,9 +122,10 @@ export function ContainerInventory({ dashboard = false }: { dashboard?: boolean 
   );
   const [retry, setRetry] = useState<"start" | "stop" | "restart" | "remove" | null>(null);
   const closePanelsFor = (removed: ContainerSummary[]) => {
-    const ids = new Set(removed.map((c) => c.id));
-    if (logsContainer && ids.has(logsContainer.id)) setLogsContainer(null);
-    if (terminalContainer && ids.has(terminalContainer.id)) setTerminalContainer(null);
+    // Functional, so it judges the panel open now, not the one open when the removal began.
+    const unlessRemoved = (open: ContainerSummary | null) => (removed.some((c) => c.id === open?.id) ? null : open);
+    setLogsContainer(unlessRemoved);
+    setTerminalContainer(unlessRemoved);
   };
   const handleAction = async (
     action: ContainerActionButtonsAction,
