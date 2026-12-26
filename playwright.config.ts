@@ -14,7 +14,6 @@ export default defineConfig({
   testDir: "./tests/e2e",
   workers: 1,
   use: {
-    browserName: "chromium",
     baseURL: "http://127.0.0.1:8180",
     channel: "chrome",
     trace: "retain-on-failure",
