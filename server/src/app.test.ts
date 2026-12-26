@@ -241,6 +241,7 @@ describe("DockLite backend app", () => {
         defaultCredentialsActive: true,
         updatedAt: "2026-01-01T00:00:00.000Z",
       }),
+      { mode: 0o600 },
     );
     const backend = trackBackend(
       new EngineManager(

@@ -22,10 +22,3 @@ export const authConfigSchema = z.object({
 });
 
 export type AuthConfig = z.infer<typeof authConfigSchema>;
-
-export interface AuthPathSecurityWarning {
-  code: "insecure_path_permissions";
-  path: string;
-  mode: number;
-  message: string;
-}

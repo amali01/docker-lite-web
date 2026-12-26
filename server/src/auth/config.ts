@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { BackendError } from "../types";
 import { hashSeedPassword } from "./password";
 import { MIN_JWT_SECRET_LENGTH, authConfigSchema } from "./types";
-import type { AuthConfig, AuthPathSecurityWarning } from "./types";
+import type { AuthConfig } from "./types";
 
 export const DEFAULT_ADMIN_USERNAME = "admin";
 export const DEFAULT_ADMIN_PASSWORD = "admin";
@@ -23,34 +23,6 @@ function normalizeUsername(value: string | undefined) {
 
 function normalizePassword(value: string | undefined) {
   return value && value.length > 0 ? value : DEFAULT_ADMIN_PASSWORD;
-}
-
-function getInsecureMode(mode: number): number {
-  return mode & 0o022;
-}
-
-function createPathWarning(path: string, mode: number): AuthPathSecurityWarning {
-  return {
-    code: "insecure_path_permissions",
-    path,
-    mode,
-    message: `Path ${path} is group- or world-writable`,
-  };
-}
-
-async function inspectPath(path: string): Promise<AuthPathSecurityWarning[]> {
-  try {
-    const pathStat = await stat(path);
-    const mode = pathStat.mode & 0o777;
-
-    return getInsecureMode(mode) === 0 ? [] : [createPathWarning(path, mode)];
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return [];
-    }
-
-    throw error;
-  }
 }
 
 function invalidAuthConfig(filePath: string, detail: string): BackendError {
@@ -107,6 +79,7 @@ export class AuthConfigStore {
     let contents: string;
 
     try {
+      await this.assertOnlyOwnerCanEdit();
       contents = await readFile(this.filePath, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -146,16 +119,21 @@ export class AuthConfigStore {
     return normalized;
   }
 
-  async inspectStoragePermissions(): Promise<AuthPathSecurityWarning[]> {
-    const warnings = await Promise.all([inspectPath(dirname(this.filePath)), inspectPath(this.filePath)]);
-    return warnings.flat();
-  }
+  // Refused, not repaired: another user may already have replaced the password or switched login off.
+  private async assertOnlyOwnerCanEdit(): Promise<void> {
+    const { mode, uid } = await stat(this.filePath);
+    const ownUid = process.getuid?.() ?? 0;
+    // Root serves other people's files in Compose, where the host user owns the bind mount.
+    const foreignOwner = ownUid !== 0 && uid !== 0 && uid !== ownUid;
 
-  async assertStoragePermissions(): Promise<void> {
-    const warnings = await this.inspectStoragePermissions();
-
-    if (warnings.length > 0) {
-      throw new BackendError(500, "insecure_path_permissions", warnings[0].message);
+    if (mode & 0o022 || foreignOwner) {
+      throw new BackendError(
+        500,
+        "insecure_path_permissions",
+        `Other users of this computer can edit ${this.filePath}, so its login settings cannot be trusted. ` +
+          `If you trust its contents, make yourself its owner and run: chmod 600 '${this.filePath}' ` +
+          `Otherwise delete it. DockLite then starts again with the default login settings.`,
+      );
     }
   }
 

@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthConfigStore, DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME } from "./config";
 import { verifyPassword } from "./password";
 
@@ -134,7 +134,7 @@ describe("AuthConfigStore", () => {
     tmpDirs.push(dir);
 
     await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, contents, "utf8");
+    await writeFile(filePath, contents, { mode: 0o600 });
 
     await expect(store.read()).rejects.toMatchObject({
       status: 500,
@@ -147,7 +147,7 @@ describe("AuthConfigStore", () => {
     tmpDirs.push(dir);
 
     await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, JSON.stringify({ ...validStoredConfig, jwtSecret: "" }), "utf8");
+    await writeFile(filePath, JSON.stringify({ ...validStoredConfig, jwtSecret: "" }), { mode: 0o600 });
     await expect(store.read()).rejects.toMatchObject({ code: "auth_config_invalid" });
 
     await rm(filePath);
@@ -163,7 +163,7 @@ describe("AuthConfigStore", () => {
     tmpDirs.push(dir);
 
     await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, JSON.stringify({ ...validStoredConfig, loginRequired: "nope" }), "utf8");
+    await writeFile(filePath, JSON.stringify({ ...validStoredConfig, loginRequired: "nope" }), { mode: 0o600 });
 
     await expect(store.read()).resolves.toMatchObject({ loginRequired: true });
   });
@@ -175,23 +175,54 @@ describe("AuthConfigStore", () => {
     await expect(store.read()).rejects.toMatchObject({ code: "auth_config_invalid" });
   });
 
-  it("warns or rejects insecure auth storage paths", async () => {
+  it.each([
+    ["its group", 0o620],
+    ["anyone", 0o602],
+  ])("refuses a config file that %s could have edited", async (_label, mode) => {
+    const { dir, filePath, store } = await createStore();
+    tmpDirs.push(dir);
+
+    await mkdir(dirname(filePath), { recursive: true });
+    await writeFile(filePath, JSON.stringify(validStoredConfig));
+    await chmod(filePath, mode);
+
+    await expect(store.read()).rejects.toMatchObject({
+      code: "insecure_path_permissions",
+      message: expect.stringContaining(`chmod 600 '${filePath}'`),
+    });
+
+    await chmod(filePath, 0o600);
+    await expect(store.read()).resolves.toMatchObject({ adminUsername: "bootstrap-admin" });
+  });
+
+  it("refuses a config file another user owns, except when running as root", async () => {
+    const { dir, filePath, store } = await createStore();
+    tmpDirs.push(dir);
+
+    await mkdir(dirname(filePath), { recursive: true });
+    await writeFile(filePath, JSON.stringify(validStoredConfig), { mode: 0o644 });
+    const owner = (await stat(filePath)).uid;
+    const getuid = vi.spyOn(process, "getuid");
+
+    try {
+      getuid.mockReturnValue(owner + 1);
+      await expect(store.read()).rejects.toMatchObject({ code: "insecure_path_permissions" });
+
+      getuid.mockReturnValue(0);
+      await expect(store.read()).resolves.toMatchObject({ adminUsername: "bootstrap-admin" });
+    } finally {
+      getuid.mockRestore();
+    }
+  });
+
+  it("tightens a loose storage folder instead of refusing it, as a fresh clone has one", async () => {
     const { dir, authDir, store } = await createStore();
     tmpDirs.push(dir);
 
+    await mkdir(authDir);
+    await chmod(authDir, 0o775);
     await store.read();
-    await chmod(authDir, 0o770);
 
-    const warnings = await store.inspectStoragePermissions();
-
-    expect(warnings).toEqual([
-      expect.objectContaining({
-        code: "insecure_path_permissions",
-        path: authDir,
-      }),
-    ]);
-    await expect(store.assertStoragePermissions()).rejects.toMatchObject({
-      code: "insecure_path_permissions",
-    });
+    expect((await stat(authDir)).mode & 0o777).toBe(0o700);
   });
 });
