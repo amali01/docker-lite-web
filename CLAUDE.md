@@ -226,3 +226,7 @@ a skill.
   the deletion failed.
 - Point the built-in engine at another socket with `DOCKLITE_SYSTEM_DOCKER_SOCKET`; `DOCKLITE_DOCKER_SOCKET`
   does not change which socket is used, though the docs said so until v0.3.0.
+- Keep a "Cancel deletes nothing" test on every page that deletes: breaking the shared dialog fails others too, but only
+  the page's own test notices that page ignoring the answer.
+- A Playwright failure with `net::ERR_NETWORK_CHANGED` in the trace is the machine, not the app: Chrome drops its
+  requests when a Docker network appears or goes. Stop other container work and rerun.
