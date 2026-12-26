@@ -4,32 +4,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { AuthConfigStore } from "./auth/config";
 import { DockLiteAuth } from "./auth/middleware";
 import { EngineManager, getDefaultEngineTargets } from "./engine-manager";
 import { EngineTargetStore } from "./engine-targets/store";
-import type { EngineTargetProfileInput } from "./engine-targets/types";
-
-function createBuiltInTargetInputs(): EngineTargetProfileInput[] {
-  const timestamp = "2026-03-31T12:00:00.000Z";
-
-  return getDefaultEngineTargets().map((target) => ({
-    id: target.id,
-    label: target.label,
-    kind: "local" as const,
-    enabled: true,
-    lastHealth: {
-      status: target.adapter === "mock" ? ("healthy" as const) : ("unknown" as const),
-      message: target.adapter === "mock" ? "Connected" : "Built-in target not tested yet",
-      checkedAt: timestamp,
-    },
-    connection: {
-      socketPath: target.socketPath,
-    },
-  }));
-}
+import { createBuiltInTargetInputs } from "./test-support/builtin-targets";
 
 // An EngineManager's constructor kicks off a background engine-target store
 // load-and-persist. A test that never touches the engine (an auth rejection,
@@ -120,6 +101,10 @@ async function createAuthenticatedApi(app: ReturnType<typeof createApp>) {
 }
 
 describe("DockLite backend app", () => {
+  beforeEach(() => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+  });
+
   const tmpDirs: string[] = [];
 
   afterEach(async () => {
@@ -129,7 +114,6 @@ describe("DockLite backend app", () => {
   });
 
   it("opens the live log stream with a single-use ticket when login is required", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -155,7 +139,6 @@ describe("DockLite backend app", () => {
   });
 
   it("refuses an image removal with an unknown field instead of deleting the whole image", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -167,7 +150,6 @@ describe("DockLite backend app", () => {
   });
 
   it("requires auth for client error reports, then accepts one", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const report = { kind: "error", message: "boom" };
@@ -183,7 +165,6 @@ describe("DockLite backend app", () => {
   });
 
   it("rejects an unauthenticated shutdown request", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
 
@@ -193,7 +174,6 @@ describe("DockLite backend app", () => {
   });
 
   it("accepts an authenticated shutdown and invokes onShutdown after responding", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     let shutdownCalls = 0;
     const { app, dir } = await createTestApp({
       onShutdown: () => {
@@ -213,7 +193,6 @@ describe("DockLite backend app", () => {
   });
 
   it("bypasses auth on a loopback instance when login is disabled", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir, authConfigStore } = await createTestApp({ allowAuthBypass: true });
     tmpDirs.push(dir);
     await authConfigStore.write({ ...(await authConfigStore.read()), loginRequired: false });
@@ -226,7 +205,6 @@ describe("DockLite backend app", () => {
   });
 
   it("still requires auth when login is disabled but bypass is not allowed (remote bind)", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir, authConfigStore } = await createTestApp({ allowAuthBypass: false });
     tmpDirs.push(dir);
     await authConfigStore.write({ ...(await authConfigStore.read()), loginRequired: false });
@@ -242,7 +220,6 @@ describe("DockLite backend app", () => {
     // The fresh install default is loginRequired:false. On a non-loopback bind
     // (allowAuthBypass:false) that default must NOT open the instance — this
     // exercises the real createInitialConfig path, not a hand-written flag.
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir, authConfigStore } = await createTestApp({ allowAuthBypass: false });
     tmpDirs.push(dir);
 
@@ -251,7 +228,6 @@ describe("DockLite backend app", () => {
   });
 
   it("requires auth for a pre-feature config with no loginRequired key (fail-closed migration)", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const dir = await mkdtemp(join(tmpdir(), "docklite-app-test-"));
     tmpDirs.push(dir);
     // A config file written before this feature existed — no loginRequired field.
@@ -286,7 +262,6 @@ describe("DockLite backend app", () => {
   });
 
   it("revokes existing tokens when login is re-enabled", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp({ allowAuthBypass: true });
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -300,7 +275,6 @@ describe("DockLite backend app", () => {
   });
 
   it("returns engine info", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -313,7 +287,6 @@ describe("DockLite backend app", () => {
   });
 
   it("validates container run payloads", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -330,7 +303,6 @@ describe("DockLite backend app", () => {
   });
 
   it("binds policy changes to the current engine, container and last read policy", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir, backend } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -365,7 +337,6 @@ describe("DockLite backend app", () => {
   });
 
   it("creates and lists mock resources", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -388,7 +359,6 @@ describe("DockLite backend app", () => {
   });
 
   it("reports disk usage, and clears the build cache only for the engine the caller confirmed", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -410,7 +380,6 @@ describe("DockLite backend app", () => {
   });
 
   it("returns available engine targets", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -430,7 +399,6 @@ describe("DockLite backend app", () => {
   });
 
   it("creates, tests, updates, and deletes a saved engine target", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -504,34 +472,7 @@ describe("DockLite backend app", () => {
     expect(afterDeleteResponse.body.some((target: { id: string }) => target.id === createdTargetId)).toBe(false);
   });
 
-  it("switches the active engine target", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
-    process.env.DOCKLITE_DOCKER_SOCKET = "/var/run/docker.sock";
-    const { app, dir } = await createTestApp();
-    tmpDirs.push(dir);
-    const api = await createAuthenticatedApi(app);
-
-    const targetsResponse = await api.get("/api/engine/targets");
-    expect(targetsResponse.status).toBe(200);
-    expect(targetsResponse.body.length).toBeGreaterThan(1);
-
-    const nextTarget = targetsResponse.body.find((target: { active: boolean }) => !target.active);
-    expect(nextTarget).toBeTruthy();
-
-    const switchResponse = await api
-      .post("/api/engine/select")
-      .send({ targetId: nextTarget.id });
-
-    expect(switchResponse.status).toBe(200);
-    expect(switchResponse.body.endpoint).toBe(nextTarget.endpoint);
-
-    const selectedResponse = await api.get("/api/engine");
-    expect(selectedResponse.status).toBe(200);
-    expect(selectedResponse.body.endpoint).toBe(nextTarget.endpoint);
-  });
-
   it("selects a saved engine target by id", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -551,13 +492,16 @@ describe("DockLite backend app", () => {
     expect(switchResponse.body.selectedEngineId).toBe(targetId);
     expect(switchResponse.body.endpoint).toBe("unix:///tmp/selectable-mock-docker.sock");
 
+    const selectedResponse = await api.get("/api/engine");
+    expect(selectedResponse.status).toBe(200);
+    expect(selectedResponse.body.endpoint).toBe("unix:///tmp/selectable-mock-docker.sock");
+
     const targetsResponse = await api.get("/api/engine/targets");
     expect(targetsResponse.status).toBe(200);
     expect(targetsResponse.body.find((target: { id: string }) => target.id === targetId)?.active).toBe(true);
   });
 
   it("selects a saved tcp tls engine target by id", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -589,7 +533,6 @@ describe("DockLite backend app", () => {
   // schemas.test.ts covers the validator in isolation; these pin the wiring, so
   // dropping credentialPathSchema from the router would not go unnoticed.
   it("refuses a credential path outside the allowed directories, on create and update", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -629,7 +572,6 @@ describe("DockLite backend app", () => {
   });
 
   it("does not reveal whether a refused credential path exists", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -660,7 +602,6 @@ describe("DockLite backend app", () => {
   });
 
   it("selects a saved ssh engine target by id", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -688,7 +629,6 @@ describe("DockLite backend app", () => {
   });
 
   it("stops all containers in a compose project", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -708,7 +648,6 @@ describe("DockLite backend app", () => {
   });
 
   it("rebuilds a container through the API", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -721,7 +660,6 @@ describe("DockLite backend app", () => {
   });
 
   it("returns container detail, inspect, and stats payloads", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);
@@ -752,7 +690,6 @@ describe("DockLite backend app", () => {
   });
 
   it("returns 404 for missing container detail endpoints", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createTestApp();
     tmpDirs.push(dir);
     const api = await createAuthenticatedApi(app);

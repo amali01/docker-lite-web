@@ -5,12 +5,7 @@ import Volumes from "@/pages/Volumes";
 import Networks from "@/pages/Networks";
 import Images from "@/pages/Images";
 
-/**
- * Guards the compose-grouping wiring for the three resource pages that had no
- * grouping coverage. Each fixture set has one compose project with >1 member
- * (must collapse into a single group row) plus one ungroupable member
- * (default network / <none> image) that must stay a flat row.
- */
+/** Each fixture set has one compose project with several members plus one ungroupable member. */
 
 const fetchMock = vi.fn();
 

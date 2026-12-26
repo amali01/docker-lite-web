@@ -5,28 +5,11 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { hashSeedPassword } from "../../server/src/auth/password";
 
 /**
- * Seeds the auth config the e2e server boots against.
- *
- * The suite signs in through the real login form, but a server that seeds
- * itself writes `loginRequired: false` (DockLite ships as a loopback desktop
- * app and skips the login wall by default). On a loopback bind that disables
- * auth entirely, so `/login` sees an already-authenticated session and
- * redirects to `/` before the form can render — every spec then failed on a
- * missing "Admin user" field.
- *
- * Seeding the file ourselves with `loginRequired: true` puts the suite in the
- * mode it was written for, without giving production a test-only switch.
- *
- * `hashSeedPassword` deliberately skips the password policy, which is what lets
- * the built-in "admin" survive MIN_PASSWORD_LENGTH.
+ * Seeds the e2e auth config with loginRequired: true. A self-seeding server writes
+ * loginRequired: false, which on a loopback bind skips the login form the specs use.
  */
 
-/**
- * realpath() of the deepest existing ancestor with the not-yet-existing tail
- * appended, so a symlink cannot aim the write outside the temp directory while
- * still looking like it is inside one. Same approach as the credential-path
- * check in server/src/engine-targets/schemas.ts.
- */
+/** realpath() of the deepest existing ancestor, so a symlink cannot aim the write outside the temp directory. */
 function resolveSymlinks(target: string): string {
   const tail: string[] = [];
   let head = target;
@@ -52,12 +35,7 @@ async function main() {
     throw new Error("DOCKLITE_AUTH_CONFIG_PATH must be set when seeding the e2e auth config");
   }
 
-  // This writes a publicly known JWT secret and the built-in admin password.
-  // Pointed at a real install it would hand out forgeable tokens, so refuse to
-  // write anywhere but the throwaway temp directory the suite uses.
-  // Both sides go through realpath: a lexical check would be fooled by a
-  // symlinked /tmp/docklite-playwright pointing at a real data directory, and
-  // the write (and Playwright's rm -rf) would follow it.
+  // Writes a public JWT secret and admin password: refuse anything outside the temp directory. Both sides are realpath'd.
   const filePath = resolveSymlinks(resolve(requestedPath));
   const temporaryRoot = resolveSymlinks(resolve(tmpdir()));
   const relativeToTemp = relative(temporaryRoot, filePath);
@@ -73,11 +51,9 @@ async function main() {
     adminUsername: "admin",
     adminPasswordHash: await hashSeedPassword("admin"),
     authVersion: 1,
-    // Fixed so a token stays valid across a restart within one run. Test-only,
-    // and well past the 16-character minimum the config schema enforces.
+    // Fixed so tokens survive a restart within one run; test-only.
     jwtSecret: "docklite-e2e-jwt-secret-not-for-real-use",
-    // auth.spec.ts asserts the "Default credentials are active." notice, which
-    // only renders while this is true and nobody is signed in.
+    // auth.spec.ts asserts the "Default credentials are active." notice.
     defaultCredentialsActive: true,
     loginRequired: true,
     updatedAt: new Date().toISOString(),

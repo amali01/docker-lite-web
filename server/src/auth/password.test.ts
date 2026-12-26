@@ -30,7 +30,6 @@ describe("password auth helpers", () => {
   });
 
   it("rejects passwords shorter than the minimum length", () => {
-    expect(MIN_PASSWORD_LENGTH).toBe(8);
     expect(() => assertPasswordPolicy("a".repeat(MIN_PASSWORD_LENGTH - 1))).toThrow(/at least 8 characters/i);
     expect(() => assertPasswordPolicy("a".repeat(MIN_PASSWORD_LENGTH))).not.toThrow();
   });

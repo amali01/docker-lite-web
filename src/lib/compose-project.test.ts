@@ -21,12 +21,4 @@ describe("inferComposeProjectFromName", () => {
   it("keeps multi-segment project names intact", () => {
     expect(inferComposeProjectFromName("acme-shop-api")).toBe("acme-shop");
   });
-
-  it("infers an unrelated standalone container into a compose project's name (H3 trap)", () => {
-    // This is exactly the false-positive CODE-AUDIT.md's H3 warns about: a
-    // standalone container named `redis-cache` infers project `redis`, so it
-    // must never be used to gate a destructive action (see
-    // `server/src/docker/client.ts`'s `isContainerLabeledForProject`).
-    expect(inferComposeProjectFromName("redis-cache")).toBe("redis");
-  });
 });

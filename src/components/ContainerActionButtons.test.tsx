@@ -42,13 +42,7 @@ describe("ContainerActionButtons", () => {
     expect(screen.getByRole("button", { name: "Remove container nginx-proxy" })).toBeInTheDocument();
   });
 
-  /**
-   * Every single-container destructive click in the app funnels through here,
-   * and this component performs no mutation of its own — it hands the action to
-   * its caller. Confirmation therefore lives one level up, in
-   * `useContainerActions`, which owns the mutations and gates remove and
-   * rebuild. Each of the three callers routes through that hook.
-   */
+  /** Confirmation lives in useContainerActions; this component only hands destructive clicks to its caller. */
   it("delegates destructive clicks to the caller rather than acting on its own", () => {
     const onAction = vi.fn();
     render(

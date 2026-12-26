@@ -2,32 +2,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { EngineManager, getDefaultEngineTargets } from "../engine-manager";
 import { EngineTargetStore } from "../engine-targets/store";
-import type { EngineTargetProfileInput } from "../engine-targets/types";
 import { AuthConfigStore } from "./config";
 import { DockLiteAuth } from "./middleware";
-
-function createBuiltInTargetInputs(): EngineTargetProfileInput[] {
-  const timestamp = "2026-03-31T12:00:00.000Z";
-
-  return getDefaultEngineTargets().map((target) => ({
-    id: target.id,
-    label: target.label,
-    kind: "local" as const,
-    enabled: true,
-    lastHealth: {
-      status: target.adapter === "mock" ? ("healthy" as const) : ("unknown" as const),
-      message: target.adapter === "mock" ? "Connected" : "Built-in target not tested yet",
-      checkedAt: timestamp,
-    },
-    connection: {
-      socketPath: target.socketPath,
-    },
-  }));
-}
+import { createBuiltInTargetInputs } from "../test-support/builtin-targets";
 
 async function createAuthTestContext(options: { allowAuthBypass?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "docklite-auth-test-"));
@@ -67,6 +48,10 @@ async function login(app: ReturnType<typeof createApp>) {
 }
 
 describe("auth routes", () => {
+  beforeEach(() => {
+    process.env.DOCKLITE_ADAPTER = "mock";
+  });
+
   const tmpDirs: string[] = [];
 
   afterEach(async () => {
@@ -75,7 +60,6 @@ describe("auth routes", () => {
   });
 
   it("returns an unauthenticated session state without leaking password material", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -89,7 +73,6 @@ describe("auth routes", () => {
   });
 
   it("requires a bearer token for protected API routes", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -100,7 +83,6 @@ describe("auth routes", () => {
   });
 
   it("signs in with username and password and authorizes protected routes", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -126,7 +108,6 @@ describe("auth routes", () => {
   });
 
   it("throttles repeated failed sign-ins, resets the counter on success, and lets the window expire", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
 
     // Only Date is faked (setTimeout/setInterval stay real, so express and
     // supertest's socket machinery are unaffected). createLoginThrottle's
@@ -147,10 +128,7 @@ describe("auth routes", () => {
         expect((await failLogin()).status).toBe(401);
       }
 
-      // A success must reset the failure counter: prove it by surviving 4 more
-      // failures right after it. 4 + 4 = 8 is already past LOGIN_MAX_FAILURES
-      // (5), so this loop would itself return 429 partway through if the
-      // reset had not actually happened.
+      // A success resets the failure counter, so 4 more failures must not reach LOGIN_MAX_FAILURES (5).
       expect((await goodLogin()).status).toBe(200);
 
       for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -183,7 +161,6 @@ describe("auth routes", () => {
   });
 
   it("updates credentials and invalidates older tokens", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -227,7 +204,6 @@ describe("auth routes", () => {
     expect(nextLoginResponse.body.username).toBe("operator");
   });
   it("mints a single-use stream ticket that authenticates a stream exactly once", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -254,7 +230,6 @@ describe("auth routes", () => {
   });
 
   it("refuses a ticket that was never issued", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -264,7 +239,6 @@ describe("auth routes", () => {
   });
 
   it("no longer accepts the bearer token as an access_token query parameter", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -282,7 +256,6 @@ describe("auth routes", () => {
   });
 
   it("rejects a log stream opened with no ticket while login is required", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, dir } = await createAuthTestContext();
     tmpDirs.push(dir);
 
@@ -293,7 +266,6 @@ describe("auth routes", () => {
   });
 
   it("still serves streams with no ticket when login is disabled on a loopback instance", async () => {
-    process.env.DOCKLITE_ADAPTER = "mock";
     const { app, authStore, dir } = await createAuthTestContext({ allowAuthBypass: true });
     tmpDirs.push(dir);
 

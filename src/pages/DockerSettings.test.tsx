@@ -313,10 +313,8 @@ describe("DockerSettings", () => {
     return parsed;
   }
 
-  it("renaming an mTLS target does not send a TLS mode or credential paths (H4)", async () => {
-    // Regression test for CODE-AUDIT.md H4: the edit form used to fall back to
-    // defaultDraft for everything the redacted projection hides, so a rename
-    // shipped tlsMode "serverOnly" and silently disabled client certificates.
+  it("renaming an mTLS target does not send a TLS mode or credential paths", async () => {
+    // A rename must not send fields the redacted projection hides.
     const body = await patchBodyAfterLabelEdit("Staging TLS", "Staging TLS (eu)");
 
     expect(body).toEqual({
@@ -325,16 +323,10 @@ describe("DockerSettings", () => {
       host: "staging.example.internal",
       port: 2376,
     });
-    expect(body).not.toHaveProperty("tlsMode");
-    expect(body).not.toHaveProperty("caPath");
-    expect(body).not.toHaveProperty("certPath");
-    expect(body).not.toHaveProperty("keyPath");
   });
 
-  it("rotating an mTLS target's CA path leaves its TLS mode alone (H4)", async () => {
-    // The audited scenario in full: the old form demanded a CA path before it
-    // would save a TLS target, and then shipped the defaultDraft tlsMode
-    // "serverOnly" alongside it, turning client certificates off.
+  it("rotating an mTLS target's CA path leaves its TLS mode alone", async () => {
+    // Rotating the CA must keep the TLS mode the target already has.
     const body = await patchBodyAfterLabelEdit("Staging TLS", "Staging TLS", () => {
       fireEvent.change(screen.getByLabelText("CA Certificate Path"), {
         target: { value: "/etc/docklite/ca-2027.pem" },
@@ -348,12 +340,10 @@ describe("DockerSettings", () => {
       port: 2376,
       caPath: "/etc/docklite/ca-2027.pem",
     });
-    expect(body).not.toHaveProperty("tlsMode");
   });
 
-  it("renaming an SSH target does not send an auth mode or port (H4)", async () => {
-    // Same fault on the SSH side: a rename used to reset keyFile auth to agent
-    // and a non-22 port back to 22.
+  it("renaming an SSH target does not send an auth mode or port", async () => {
+    // A rename must not reset SSH auth or port to the defaults.
     const body = await patchBodyAfterLabelEdit("Prod Server", "Prod Server (eu)");
 
     expect(body).toEqual({
@@ -362,9 +352,6 @@ describe("DockerSettings", () => {
       host: "prod.example.internal",
       username: "ops",
     });
-    expect(body).not.toHaveProperty("authMode");
-    expect(body).not.toHaveProperty("port");
-    expect(body).not.toHaveProperty("keyPath");
   });
 
   it("does not delete an engine target until the confirmation is accepted", async () => {

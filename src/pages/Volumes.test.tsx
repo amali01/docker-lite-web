@@ -24,7 +24,7 @@ function removeButtonForRow(volumeName: string) {
   return within(row as HTMLTableRowElement).getByRole("button");
 }
 
-/** Every destructive action now goes through the shared confirmation. */
+/** Destructive actions use the shared confirmation. */
 async function acceptConfirmation(confirmLabel: string) {
   const dialog = await screen.findByRole("alertdialog");
   fireEvent.click(within(dialog).getByRole("button", { name: confirmLabel }));

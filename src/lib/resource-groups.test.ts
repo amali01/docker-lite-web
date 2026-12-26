@@ -9,13 +9,6 @@ import {
   useResourceGroups,
 } from "./resource-groups";
 
-// The heuristic itself now lives in ./compose-project (moved for M24 —
-// shared with the server, see ./compose-project.test.ts). This re-export
-// smoke test guards the public API this module's existing consumers rely on.
-it("re-exports inferComposeProjectFromName for existing consumers", () => {
-  expect(inferComposeProjectFromName("myapp-db")).toBe("myapp");
-});
-
 interface Item {
   id: string;
   name: string;

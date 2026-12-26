@@ -26,9 +26,7 @@ function createWrapper(queryClient: QueryClient) {
 }
 
 describe("container mutations", () => {
-  // A container action changes the container's own state, not just the list.
-  // Without the detail keys, stopping a container from the table left the
-  // detail page reporting "Running" from cache when it was next opened.
+  // Stopping a container must also refresh its detail queries.
   it("invalidates the per-container detail queries, not only the list", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

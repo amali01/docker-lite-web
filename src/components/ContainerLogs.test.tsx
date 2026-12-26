@@ -19,8 +19,7 @@ function line(msg: string): ContainerLogLine {
   return { time: new Date().toISOString(), msg };
 }
 
-// The stream now opens only after the stream-ticket round-trip resolves, so
-// every test has to let that microtask settle before an EventSource exists.
+// The stream opens only after the stream-ticket request resolves.
 async function renderLogs(props: { containerId?: string; containerName?: string; onClose?: () => void } = {}) {
   const result = render(
     <ContainerLogs
@@ -170,7 +169,7 @@ describe("ContainerLogs", () => {
 
       const first = getInstances().at(-1);
       expect(first?.url).toContain("ticket=ticket-1");
-      // The bearer token must never reach the URL — that is the whole fix.
+      // The bearer token must never reach the URL.
       expect(first?.url).not.toContain("bearer-token");
 
       // A spent ticket makes EventSource's own retry useless, so the component

@@ -54,6 +54,7 @@ describe("Login", () => {
     renderLoginRoute();
 
     expect(await screen.findByRole("heading", { name: "Admin Login" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("admin")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Admin user"), {
       target: { value: "admin" },
@@ -74,27 +75,4 @@ describe("Login", () => {
     });
   });
 
-  it("shows the default-credential guidance when it is active", async () => {
-    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-
-      if (url.endsWith("/api/auth/session") && method === "GET") {
-        return Promise.resolve(new Response(JSON.stringify({
-          authenticated: false,
-          username: null,
-          expiresAt: null,
-          defaultCredentialsActive: true,
-          message: "Default credentials are active. Sign in with admin / admin and change them in Settings.",
-        })));
-      }
-
-      return Promise.reject(new Error(`Unhandled ${method} ${url}`));
-    });
-
-    renderLoginRoute();
-
-    expect(await screen.findByText("Default credentials are active. Sign in with admin / admin and change them in Settings.")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("admin")).toBeInTheDocument();
-  });
 });

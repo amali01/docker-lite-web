@@ -1,25 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { StatusBadge } from "@/components/StatusBadge";
+import type { ContainerStatus } from "@/lib/api/types";
+
+const labels: Array<[ContainerStatus, string]> = [
+  ["running", "Running"],
+  ["stopped", "Stopped"],
+  ["paused", "Paused"],
+  ["restarting", "Restarting"],
+];
 
 describe("StatusBadge", () => {
-  it("renders running status", () => {
-    render(<StatusBadge status="running" />);
-    expect(screen.getByText("Running")).toBeInTheDocument();
-  });
-
-  it("renders stopped status", () => {
-    render(<StatusBadge status="stopped" />);
-    expect(screen.getByText("Stopped")).toBeInTheDocument();
-  });
-
-  it("renders paused status", () => {
-    render(<StatusBadge status="paused" />);
-    expect(screen.getByText("Paused")).toBeInTheDocument();
-  });
-
-  it("renders restarting status", () => {
-    render(<StatusBadge status="restarting" />);
-    expect(screen.getByText("Restarting")).toBeInTheDocument();
+  it.each(labels)("renders %s status as %s", (status, label) => {
+    render(<StatusBadge status={status} />);
+    expect(screen.getByText(label)).toBeInTheDocument();
   });
 });

@@ -17,7 +17,13 @@ const validStoredConfig = {
   updatedAt: fixedNow,
 };
 
-async function createStore() {
+const bootstrapEnv = {
+  DOCKLITE_ADMIN_USERNAME: "bootstrap-admin",
+  DOCKLITE_ADMIN_PASSWORD: "bootstrap-pass",
+  DOCKLITE_AUTH_JWT_SECRET: "bootstrap-secret",
+};
+
+async function createStore(env: Record<string, string> = bootstrapEnv) {
   const dir = await mkdtemp(join(tmpdir(), "docklite-auth-config-"));
   const authDir = join(dir, "auth");
   const filePath = join(authDir, "auth-config.json");
@@ -29,11 +35,7 @@ async function createStore() {
     store: new AuthConfigStore({
       filePath,
       now: () => fixedNow,
-      env: {
-        DOCKLITE_ADMIN_USERNAME: "bootstrap-admin",
-        DOCKLITE_ADMIN_PASSWORD: "bootstrap-pass",
-        DOCKLITE_AUTH_JWT_SECRET: "bootstrap-secret",
-      },
+      env,
     }),
   };
 }
@@ -53,8 +55,7 @@ describe("AuthConfigStore", () => {
     const initial = await store.read();
 
     expect(initial.adminUsername).toBe("bootstrap-admin");
-    // The operator supplied a real DOCKLITE_ADMIN_PASSWORD, so the built-in
-    // default is not in play.
+    // Operator password supplied, so the built-in default is inactive.
     expect(initial.defaultCredentialsActive).toBe(false);
     // A fresh install defaults to login-off (local desktop convenience); the
     // loopback bind gate is what actually keeps this safe.
@@ -100,14 +101,8 @@ describe("AuthConfigStore", () => {
   });
 
   it("marks default credentials active only when the seeded password is the built-in default", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "docklite-auth-config-"));
+    const { dir, store } = await createStore({ DOCKLITE_AUTH_JWT_SECRET: "bootstrap-secret" });
     tmpDirs.push(dir);
-
-    const store = new AuthConfigStore({
-      filePath: join(dir, "auth", "auth-config.json"),
-      now: () => fixedNow,
-      env: { DOCKLITE_AUTH_JWT_SECRET: "bootstrap-secret" },
-    });
 
     const config = await store.read();
 
@@ -174,14 +169,8 @@ describe("AuthConfigStore", () => {
   });
 
   it("rejects a too-short DOCKLITE_AUTH_JWT_SECRET at seed time", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "docklite-auth-config-"));
+    const { dir, store } = await createStore({ DOCKLITE_AUTH_JWT_SECRET: "too-short" });
     tmpDirs.push(dir);
-
-    const store = new AuthConfigStore({
-      filePath: join(dir, "auth", "auth-config.json"),
-      now: () => fixedNow,
-      env: { DOCKLITE_AUTH_JWT_SECRET: "too-short" },
-    });
 
     await expect(store.read()).rejects.toMatchObject({ code: "auth_config_invalid" });
   });

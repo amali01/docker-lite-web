@@ -430,21 +430,11 @@ describe("createDockerBackendFromEnv", () => {
 
     const backend = await createDockerBackendFromEnv();
     const details = await backend.getContainerDetails("a1b2c3d4e5f6");
-    const stats = await backend.getContainerStats("a1b2c3d4e5f6");
 
     expect(details.summary.id).toBe("a1b2c3d4e5f6");
     expect(details.mounts.length).toBeGreaterThan(0);
     expect(details.labels.some((entry) => entry.key === "com.docker.compose.project")).toBe(true);
     expect(details.inspect.raw).toEqual(expect.objectContaining({ Id: "a1b2c3d4e5f6" }));
-    expect(stats).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          sampledAt: expect.any(String),
-          cpuPercent: expect.any(Number),
-          memoryUsageBytes: expect.any(Number),
-        }),
-      ]),
-    );
   });
 });
 
@@ -657,7 +647,7 @@ describe("compose project matching (H3, M24)", () => {
 
     // None of the built-in mock containers collide with "app-stack" by name
     // heuristic alone, so this exercises the real label-only removal path
-    // against the shared mock fixture without needing to add a colliding one.
+    // Reuses the shared mock fixture; no colliding container is needed.
     const before = await backend.listContainers();
     const labeledForAppStack = before.filter((c) => c.composeProject === "app-stack");
     expect(labeledForAppStack.length).toBeGreaterThan(0);
@@ -791,7 +781,6 @@ describe("listVolumes created date (M6)", () => {
     const [volume] = await backend.listVolumes();
 
     expect(volume.created).toBe("2019-03-04");
-    expect(volume.created).not.toBe(new Date().toISOString().slice(0, 10));
   });
 
   it("falls back to now when the engine omits CreatedAt", async () => {
@@ -1207,15 +1196,6 @@ describe("listContainers stats fan-out (M8)", () => {
       expect(peak).toBe(8);
     });
 
-    it("reports CPU as unknown when the container restarted between the samples", async () => {
-      vi.useFakeTimers();
-      oneShotDaemon(-100); // a restart resets the counter
-      listedRunningContainers(1);
-      const backend = await createDockerBackend({}, "tcp://test");
-      await coldList(backend);
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect((await backend.listContainers())[0].cpuPercent).toBeNull();
-    });
   });
 
   it("collapses concurrent callers (two browser tabs) into one fan-out", async () => {

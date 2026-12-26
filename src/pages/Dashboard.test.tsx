@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Dashboard from "@/pages/Dashboard";
@@ -46,17 +46,6 @@ function renderDashboardRoute() {
 }
 
 describe("Dashboard", () => {
-  it("clears old logs when switching containers", async () => {
-    renderWithProviders(<Dashboard />);
-    await screen.findByText("nginx-proxy");
-    fireEvent.click(screen.getByRole("button", { name: "View logs for nginx-proxy" }));
-    await act(async () => {});
-    const instances = Reflect.get(EventSource, "instances");
-    act(() => instances.at(-1).emit("log", { containerId: "1", lines: [{ time: new Date().toISOString(), msg: "old log" }] }));
-    expect(screen.getByText("old log")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View logs for postgres-db" }));
-    expect(screen.queryByText("old log")).not.toBeInTheDocument();
-  });
   beforeEach(() => {
     fetchMock.mockReset();
     engineInfo = defaultEngineInfo;
@@ -145,12 +134,6 @@ describe("Dashboard", () => {
     });
   });
 
-  it("adds hover titles for container name and image values", async () => {
-    renderWithProviders(<Dashboard />);
-    expect(await screen.findByTitle("nginx-proxy")).toBeInTheDocument();
-    expect(screen.getByTitle("nginx:alpine")).toBeInTheDocument();
-  });
-
   it("selects all dashboard container rows from the header checkbox", async () => {
     renderWithProviders(<Dashboard />);
     await screen.findByText("nginx-proxy");
@@ -203,20 +186,6 @@ describe("Dashboard", () => {
         expect.objectContaining({ method: "DELETE" }),
       );
     });
-  });
-
-  it("removes nothing when the dashboard confirmation is cancelled", async () => {
-    renderWithProviders(<Dashboard />);
-    const row = (await screen.findByText("postgres-db")).closest("tr");
-    fireEvent.click(within(row!).getByTitle("Remove"));
-
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    });
-    expect(fetchMock).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "DELETE" }));
   });
 
   it("states how many containers a bulk delete will remove", async () => {

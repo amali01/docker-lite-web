@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
 import { ContainerInspectTab } from "./ContainerInspectTab";
 import type { ContainerInspectView } from "@/lib/api/types";
+import { watchUnhandledRejections } from "@/test/render";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -35,9 +36,7 @@ describe("ContainerInspectTab", () => {
 
     // Surface an unhandled rejection if the component still reaches for the
     // (here, absent) async API directly instead of going through a guarded path.
-    const unhandledRejections: unknown[] = [];
-    const onUnhandledRejection = (reason: unknown) => unhandledRejections.push(reason);
-    process.on("unhandledRejection", onUnhandledRejection);
+    const rejections = watchUnhandledRejections();
 
     render(<ContainerInspectTab inspect={inspect} />);
     fireEvent.click(screen.getByRole("button", { name: "Copy full JSON" }));
@@ -46,18 +45,15 @@ describe("ContainerInspectTab", () => {
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(toast.error).not.toHaveBeenCalled();
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    process.off("unhandledRejection", onUnhandledRejection);
-    expect(unhandledRejections).toHaveLength(0);
+    await rejections.stop();
+    expect(rejections.reasons).toHaveLength(0);
   });
 
   it("shows a visible failure when neither copy path is available", async () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
     // execCommand left undefined, matching jsdom/older-browser reality.
 
-    const unhandledRejections: unknown[] = [];
-    const onUnhandledRejection = (reason: unknown) => unhandledRejections.push(reason);
-    process.on("unhandledRejection", onUnhandledRejection);
+    const rejections = watchUnhandledRejections();
 
     render(<ContainerInspectTab inspect={inspect} />);
     fireEvent.click(screen.getByRole("button", { name: "Copy full JSON" }));
@@ -65,8 +61,7 @@ describe("ContainerInspectTab", () => {
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    process.off("unhandledRejection", onUnhandledRejection);
-    expect(unhandledRejections).toHaveLength(0);
+    await rejections.stop();
+    expect(rejections.reasons).toHaveLength(0);
   });
 });

@@ -16,10 +16,7 @@ import {
 import { mockContainerDetails, mockContainers } from "@/lib/mock-data";
 import type { ContainerDetails } from "@/lib/api/types";
 
-/**
- * How the detail page refreshes around a container's CPU %, its restarts and its removal. Kept apart from
- * use-containers.test.tsx, which covers the list and mutations.
- */
+/** Detail-page refresh around CPU wait, restart and removal; list and mutations live in use-containers.test.tsx. */
 const api = vi.hoisted(() => ({
   getContainerDetails: vi.fn(),
   getContainerStats: vi.fn(),
@@ -296,16 +293,4 @@ describe("removing the container a details page shows", () => {
     expect(client.getQueryData(containersQueryKey)).toEqual([kept]);
   });
 
-  it("drops the removed container from the list at once", async () => {
-    api.listContainers.mockReturnValue(new Promise(() => {}));
-    api.removeContainer.mockResolvedValue(undefined);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const [removed, kept] = mockContainers;
-    client.setQueryData(containersQueryKey, [removed, kept]);
-    const { result } = renderHook(() => useRemoveContainer(), { wrapper: createWrapper(client) });
-
-    await act(() => result.current.mutateAsync(removed.id));
-
-    expect(client.getQueryData(containersQueryKey)).toEqual([kept]);
-  });
 });

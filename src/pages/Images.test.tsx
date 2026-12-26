@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import Images from "@/pages/Images";
-import { renderWithProviders } from "@/test/render";
+import { listAndDeleteFetch, renderWithProviders } from "@/test/render";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -25,20 +25,7 @@ describe("Images page", () => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
 
-    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-
-      if (url.endsWith("/api/images") && method === "GET") {
-        return Promise.resolve(new Response(JSON.stringify(images)));
-      }
-
-      if (method === "DELETE") {
-        return Promise.resolve(new Response(null, { status: 204 }));
-      }
-
-      return Promise.reject(new Error(`Unhandled ${method} ${url}`));
-    });
+    fetchMock.mockImplementation(listAndDeleteFetch("/api/images", images));
   });
 
   it("does not remove an image until the confirmation is accepted", async () => {

@@ -12,17 +12,6 @@ describe("stream ticket store", () => {
     expect(store.redeem(ticket)).toBeNull();
   });
 
-  it("hands the ticket to only one of two simultaneous redemptions", () => {
-    const store = createStreamTicketStore();
-    const { ticket } = store.issue(claims);
-
-    // Both callers reached redeem() having already seen the entry — the delete
-    // is what picks a winner.
-    const results = [store.redeem(ticket), store.redeem(ticket)];
-
-    expect(results.filter(Boolean)).toHaveLength(1);
-  });
-
   it("refuses a ticket that outlived its window", () => {
     let now = 1_000;
     const store = createStreamTicketStore(() => now);

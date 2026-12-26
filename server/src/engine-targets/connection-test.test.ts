@@ -57,14 +57,7 @@ describe("testTcpTlsConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "connected",
-        health: expect.objectContaining({
-          status: "healthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "connected", health: { status: "healthy" } });
     expect(createDockerClient).toHaveBeenCalledWith(
       expect.objectContaining({
         host: "prod.example.internal",
@@ -95,14 +88,7 @@ describe("testTcpTlsConnection", () => {
       },
     });
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "missing_tls_material",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "missing_tls_material", health: { status: "unhealthy" } });
   });
 
   it("classifies certificate mismatch failures", async () => {
@@ -132,14 +118,7 @@ describe("testTcpTlsConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "tls_validation_failed",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "tls_validation_failed", health: { status: "unhealthy" } });
   });
 
   it("preserves TLS classification while redacting the cert path from the logged detail", async () => {
@@ -290,14 +269,7 @@ describe("testTcpTlsConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "docker_unavailable",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "docker_unavailable", health: { status: "unhealthy" } });
   });
 
   it("rejects insecure TCP profiles", async () => {
@@ -310,14 +282,7 @@ describe("testTcpTlsConnection", () => {
       },
     });
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "insecure_tcp_not_supported",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "insecure_tcp_not_supported", health: { status: "unhealthy" } });
   });
 });
 
@@ -409,14 +374,7 @@ describe("testSshConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "connected",
-        health: expect.objectContaining({
-          status: "healthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "connected", health: { status: "healthy" } });
     expect(createDockerClient).toHaveBeenCalledWith(
       expect.objectContaining({
         protocol: "ssh",
@@ -459,14 +417,7 @@ describe("testSshConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "connected",
-        health: expect.objectContaining({
-          status: "healthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "connected", health: { status: "healthy" } });
     expect(createDockerClient).toHaveBeenCalledWith(
       expect.objectContaining({
         sshOptions: expect.objectContaining({
@@ -502,14 +453,7 @@ describe("testSshConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "ssh_auth_failed",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "ssh_auth_failed", health: { status: "unhealthy" } });
   });
 
   it("classifies SSH hostname resolution failures", async () => {
@@ -538,14 +482,7 @@ describe("testSshConnection", () => {
       },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "ssh_hostname_not_found",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "ssh_hostname_not_found", health: { status: "unhealthy" } });
   });
 
   it("redacts the key path (even a relative one) from a failed key-file read", async () => {
@@ -601,14 +538,7 @@ describe("testSshConnection", () => {
       { readFile: knownHostsReader() },
     );
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        code: "unsupported_ssh_configuration",
-        health: expect.objectContaining({
-          status: "unhealthy",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ code: "unsupported_ssh_configuration", health: { status: "unhealthy" } });
   });
 
   it("accepts a host key that matches known_hosts", async () => {
@@ -727,11 +657,7 @@ describe("testSshConnection", () => {
       // The race's own timer handle is cleared once the deadline fires — the
       // one piece of cleanup `withDeadline` actually performs.
       expect(clearTimeoutSpy).toHaveBeenCalled();
-      // NOTE: this only proves the race timer is cleared. Neither `withDeadline`
-      // nor `testSshConnection` cancels or destroys the underlying `docker`
-      // client / `docker.info()` call itself — the abandoned promise (and, on
-      // a real SSH/TCP target, its socket) is left running with no teardown.
-      // That is a genuine gap, not something this test can honestly assert away.
+      // Proves the race timer is cleared; the abandoned docker.info() is not torn down (known gap).
     } finally {
       vi.useRealTimers();
     }

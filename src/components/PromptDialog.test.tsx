@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PromptDialog } from "@/components/PromptDialog";
+import { watchUnhandledRejections } from "@/test/render";
 
 describe("PromptDialog", () => {
   it("clears the typed value after closing and reopening", () => {
@@ -16,14 +17,8 @@ describe("PromptDialog", () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error("boom"));
     const onOpenChange = vi.fn();
 
-    // vitest runs the DOM in jsdom on top of a real Node process, so a promise
-    // rejection an async onClick handler leaves uncaught surfaces as a Node
-    // `unhandledRejection`, not a jsdom `window` event.
-    const unhandledRejections: unknown[] = [];
-    const onUnhandledRejection = (reason: unknown) => {
-      unhandledRejections.push(reason);
-    };
-    process.on("unhandledRejection", onUnhandledRejection);
+    // Async onClick rejections surface as a Node unhandledRejection, not a jsdom event.
+    const rejections = watchUnhandledRejections();
 
     const { rerender } = render(
       <PromptDialog
@@ -64,10 +59,7 @@ describe("PromptDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(screen.getByPlaceholderText("e.g. postgres-data")).toHaveValue("my-volume");
 
-    // Give any unhandled rejection a tick to surface.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    process.off("unhandledRejection", onUnhandledRejection);
-
-    expect(unhandledRejections).toHaveLength(0);
+    await rejections.stop();
+    expect(rejections.reasons).toHaveLength(0);
   });
 });
