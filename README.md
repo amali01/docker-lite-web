@@ -169,6 +169,10 @@ loopback bind first. `DOCKLITE_ADMIN_PASSWORD` is read only when the admin is se
 `docker compose up` publishes both services on `127.0.0.1` only. Set `DOCKLITE_BIND_ADDRESS=0.0.0.0` to
 expose them deliberately; see the comments at the top of `docker-compose.yml`.
 
+DockLite has no HTTPS of its own, so use an SSH tunnel or an HTTPS proxy on any network you do not trust. Before you put
+a proxy in front, change the default password and turn on **Require login**: a fresh desktop install
+has no login, and the proxy would publish it that way. See the [security rules](./server/README.md#security-rules).
+
 ---
 
 ## What works
@@ -265,4 +269,3 @@ SSH and TLS files are yours to add. All of it is gitignored. Never commit it.
 - [Repo Index](./docs/repo-index.md)
 - [Product Vision](./docs/product-vision.md)
 - [Local Dev](./docs/local-dev.md)
-- [Local Docker MVP Plan](./docs/superpowers/plans/2026-03-30-local-docker-mvp.md)

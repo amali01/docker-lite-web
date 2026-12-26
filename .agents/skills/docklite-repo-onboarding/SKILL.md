@@ -70,5 +70,3 @@ These files represent the most important product flows and the highest-leverage 
 ## When This Skill Is Not Enough
 
 For the deep, maintained file map (every page, hook, route, and adapter), read `docs/repo-index.md`.
-
-`.agents/skills/docklite-local-docker-mvp/SKILL.md` documents the original same-device MVP plan; that build is complete, so treat it as background on the architectural constraints (bridge model, no direct socket access) rather than an active task list.
