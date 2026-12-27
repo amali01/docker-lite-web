@@ -49,7 +49,9 @@ check_refusal
 check "portable upgrade of a running app" upgrade
 check "it is running again" running
 "$BIN" stop > /dev/null
-check "portable upgrade of a stopped app" upgrade
+# Its trial start must not open the real Docker: without the mock engine it would fail on this missing socket.
+check "portable upgrade of a stopped app" env -u DOCKLITE_ADAPTER DOCKLITE_SYSTEM_DOCKER_SOCKET=/nonexistent \
+  bash -c 'cd "$1" && bash install-portable.sh > "$2" 2>&1' _ "$BUNDLE" "$WORK/log"
 check "it stays stopped" stopped
 
 check_refusal

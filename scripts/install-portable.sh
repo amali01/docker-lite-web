@@ -259,6 +259,8 @@ command -v gtk-update-icon-cache > /dev/null && gtk-update-icon-cache -q "$HOME/
 
 log "Starting the new version"
 NEW_STARTED=1
+# Nobody asked for a running DockLite here, so this trial start must not open the real Docker, even briefly.
+[ "$WAS_RUNNING" = 1 ] || export DOCKLITE_ADAPTER=mock
 "$BIN_PATH" start || die "the new version did not start"
 [ "$WAS_RUNNING" = 1 ] || "$BIN_PATH" stop
 
