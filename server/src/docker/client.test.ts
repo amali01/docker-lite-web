@@ -645,9 +645,7 @@ describe("compose project matching (H3, M24)", () => {
     process.env.DOCKLITE_ADAPTER = "mock";
     const backend = await createDockerBackendFromEnv();
 
-    // None of the built-in mock containers collide with "app-stack" by name
-    // heuristic alone, so this exercises the real label-only removal path
-    // Reuses the shared mock fixture; no colliding container is needed.
+    // No built-in mock container is a name-alike of "app-stack", so this covers the label-only removal path.
     const before = await backend.listContainers();
     const labeledForAppStack = before.filter((c) => c.composeProject === "app-stack");
     expect(labeledForAppStack.length).toBeGreaterThan(0);

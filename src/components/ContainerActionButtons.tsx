@@ -40,10 +40,8 @@ export function ContainerActionButtons({
     ["rebuild", "Pull and recreate…", ArrowUpCircle],
     ["remove", "Remove…", Trash2],
   ];
-  const buttonClassName = cn(
-    "rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    "p-2",
-  );
+  const buttonClassName =
+    "rounded p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const iconClassName = "w-3.5 h-3.5";
 
   return (

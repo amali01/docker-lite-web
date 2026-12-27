@@ -2,7 +2,6 @@ import type { ContainerStatus } from "@/lib/api/types";
 
 import { cn } from "@/lib/utils";
 
-
 const statusConfig: Record<ContainerStatus, { color: string; dotColor: string; label: string }> = {
   running: { color: 'text-success bg-success/10 border-success/20', dotColor: 'bg-success', label: 'Running' },
   stopped: { color: 'text-destructive bg-destructive/10 border-destructive/20', dotColor: 'bg-destructive', label: 'Stopped' },

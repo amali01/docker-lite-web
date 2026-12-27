@@ -114,9 +114,9 @@ function advanceRun(runs: RunTracker, run: string | undefined): RunTracker {
  * container changes. Mount only where the samples are shown: polling stops with
  * the last observer.
  * shortcut: history is in memory per mount, so leaving the Stats tab drops it; persist it in the query cache if it must survive a tab switch.
+ * `startedAt` is the run the details report. A restart moves the shown run on whether the details or a polled
+ * sample (a restart outside DockLite) report it first, and samples of a replaced run are left out.
  */
-/** `startedAt` is the run the details report. A restart moves the shown run on whether the details or a polled
- * sample (a restart outside DockLite) report it first, and samples of a replaced run are left out. */
 export function useContainerStatsHistory(
   containerId?: string,
   startedAt?: string,
