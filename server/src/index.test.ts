@@ -7,24 +7,33 @@ import { once } from "node:events";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 
-function spawnServer(dir: string, port: number) {
+function spawnServer(dir: string, port: number, env: NodeJS.ProcessEnv = {}) {
   return spawn("node_modules/.bin/tsx", ["server/src/index.ts"], { env: {
     ...process.env, DOCKLITE_ADAPTER: "mock", DOCKLITE_PORT: String(port), DOCKLITE_HOST: "127.0.0.1",
     DOCKLITE_AUTH_CONFIG_PATH: join(dir, "auth.json"), DOCKLITE_ENGINE_TARGETS_PATH: join(dir, "targets.json"),
+    ...env,
   }, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 // The launchers show users this line.
-it("says on one line why it cannot start", async () => {
+it.each([
+  ["damaged login settings", "{}", {}, /^DockLite cannot start: The login settings in .*change the password in Settings\.$/m],
+  [
+    "no access to Docker",
+    null,
+    { DOCKLITE_ADAPTER: "", DOCKLITE_SYSTEM_DOCKER_SOCKET: "/nonexistent" },
+    /^DockLite cannot start: Docker socket is not accessible at \/nonexistent$/m,
+  ],
+])("says on one line why it cannot start: %s", async (_label, config, env, reason) => {
   const dir = await mkdtemp(join(tmpdir(), "docklite-refusal-"));
   try {
-    await writeFile(join(dir, "auth.json"), "{}", { mode: 0o600 });
-    const server = spawnServer(dir, 0);
+    if (config) await writeFile(join(dir, "auth.json"), config, { mode: 0o600 });
+    const server = spawnServer(dir, 0, env);
     let errors = "";
     server.stderr.on("data", (data: Buffer) => { errors += data.toString(); });
     const [code] = await once(server, "close");
     expect(code).toBe(1);
-    expect(errors).toMatch(/^DockLite cannot start: The login settings in .*change the password in Settings\.$/m);
+    expect(errors).toMatch(reason);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

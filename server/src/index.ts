@@ -17,6 +17,14 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
+function exitWithReason(error: unknown): never {
+  console.error(error);
+  // The launchers show this line. The format above depends on Node and on minifying.
+  console.error(`DockLite cannot start: ${getErrorMessage(error)}`);
+  // Not exitCode: a log stream that is already open would keep a server alive that never listens.
+  process.exit(1);
+}
+
 function rejectUpgrade(socket: Duplex, statusCode: number, message: string) {
   socket.write(
     `HTTP/1.1 ${statusCode} ${statusCode === 400 ? "Bad Request" : statusCode === 401 ? "Unauthorized" : "Forbidden"}\r\n` +
@@ -131,7 +139,7 @@ async function main() {
   });
 
   server.listen(runtimeConfig.port, runtimeConfig.host, async () => {
-    const engineInfo = await engine.getEngineInfo();
+    const engineInfo = await engine.getEngineInfo().catch(exitWithReason);
     const connection = engineInfo.connected
       ? "connected"
       : `disconnected (${engineInfo.errorMessage ?? "unknown error"})`;
@@ -147,10 +155,4 @@ async function main() {
   });
 }
 
-main().catch((error) => {
-  console.error(error);
-  // The launchers show this line. The format above depends on Node and on minifying.
-  console.error(`DockLite cannot start: ${getErrorMessage(error)}`);
-  // Not exitCode: a log stream that is already open would keep a server alive that never listens.
-  process.exit(1);
-});
+main().catch(exitWithReason);
