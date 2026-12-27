@@ -95,4 +95,15 @@ describe("upgrade handling", () => {
     const result = await fetch(`http://127.0.0.1:${port}/api/auth/session`);
     expect(result.status).toBe(200);
   });
+
+  // Last: it leaves login on for the shared server.
+  it("refuses a terminal without a sign-in once login is required", async () => {
+    const result = await fetch(`http://127.0.0.1:${port}/api/auth/login-required`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ required: true }),
+    });
+    expect(result.status).toBe(200);
+    expect(await openTerminal()).toContain("401");
+  });
 });

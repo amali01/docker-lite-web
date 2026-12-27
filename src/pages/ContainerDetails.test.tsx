@@ -282,6 +282,21 @@ describe("ContainerDetails route", () => {
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Removed nginx-proxy");
   });
 
+  it("removes nothing and stays put when the confirmation is cancelled", async () => {
+    renderLoadedDetails();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove container nginx-proxy" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(removeContainerMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("Containers list route reached")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove container nginx-proxy" })).toBeInTheDocument();
+  });
+
   it("confirms a rebuild, which destroys and recreates the container", async () => {
     renderLoadedDetails();
 

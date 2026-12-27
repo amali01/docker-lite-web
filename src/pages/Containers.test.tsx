@@ -151,6 +151,32 @@ describe("Containers Page", () => {
     expect(screen.queryByText("old log")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["closes the removed container's logs", "nginx-proxy", false],
+    ["leaves another container's logs open", "sports-postgres", true],
+  ])("%s when a removal finishes late", async (_label, open, stays) => {
+    let finishRemoval = () => {};
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? new Promise((resolve) => { finishRemoval = () => resolve(new Response(null, { status: 204 })); })
+        : answer(input, init));
+
+    renderWithProviders(<Containers />);
+    await screen.findByText("nginx-proxy");
+    fireEvent.click(screen.getByRole("button", { name: "View logs for nginx-proxy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove container nginx-proxy" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete container" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "DELETE" })));
+
+    if (open !== "nginx-proxy") fireEvent.click(screen.getByRole("button", { name: `View logs for ${open}` }));
+    expect(screen.getByLabelText(`Logs for ${open}`)).toBeInTheDocument();
+    finishRemoval();
+    await waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Removed nginx-proxy"));
+    await act(async () => {});
+    expect(Boolean(screen.queryByLabelText(`Logs for ${open}`))).toBe(stays);
+  });
+
   it("groups compose containers under a stack row", async () => {
     renderWithProviders(<Containers />);
     expect(await screen.findByText("sportseventhub")).toBeInTheDocument();
