@@ -230,3 +230,6 @@ a skill.
   the page's own test notices that page ignoring the answer.
 - A Playwright failure with `net::ERR_NETWORK_CHANGED` in the trace is the machine, not the app: Chrome drops its
   requests when a Docker network appears or goes. Stop other container work and rerun.
+- A startup refusal must reach someone who clicked the desktop icon: the launchers print the log's `DockLite cannot start:`
+  line, so keep the message on one line, and say in it that deleting `auth-config.json` turns login off.
+- Run `bash scripts/test-installers.sh` after changing an installer or the launcher; nothing else covers them.

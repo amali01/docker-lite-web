@@ -25,12 +25,15 @@ function normalizePassword(value: string | undefined) {
   return value && value.length > 0 ? value : DEFAULT_ADMIN_PASSWORD;
 }
 
+const RESET_ADVICE =
+  "Deleting it resets the account to admin / admin (or DOCKLITE_ADMIN_USERNAME and DOCKLITE_ADMIN_PASSWORD) and turns " +
+  "Require login off, so turn that back on and change the password in Settings.";
+
 function invalidAuthConfig(filePath: string, detail: string): BackendError {
   return new BackendError(
     500,
     "auth_config_invalid",
-    `${filePath} is not a usable auth config (${detail}). DockLite will not fall back to an unauthenticated session. ` +
-      `Repair the file, or delete it and restart to seed a new one from DOCKLITE_ADMIN_USERNAME / DOCKLITE_ADMIN_PASSWORD.`,
+    `The login settings in ${filePath} are damaged (${detail}). Repair the file or delete it. ${RESET_ADVICE}`,
   );
 }
 
@@ -126,13 +129,13 @@ export class AuthConfigStore {
     // Root serves other people's files in Compose, where the host user owns the bind mount.
     const foreignOwner = ownUid !== 0 && uid !== 0 && uid !== ownUid;
 
-    if (mode & 0o022 || foreignOwner) {
+    if (foreignOwner || mode & 0o022) {
+      const takeBack = `${foreignOwner ? `sudo chown ${ownUid} '${this.filePath}' && ` : ""}chmod 600 '${this.filePath}'`;
       throw new BackendError(
         500,
         "insecure_path_permissions",
-        `Other users of this computer can edit ${this.filePath}, so its login settings cannot be trusted. ` +
-          `If you trust its contents, make yourself its owner and run: chmod 600 '${this.filePath}' ` +
-          `Otherwise delete it. DockLite then starts again with the default login settings.`,
+        `The permissions of ${this.filePath} let other users change your login settings. If the settings may have been ` +
+          `changed, delete the file. ${RESET_ADVICE} To keep the settings, run: ${takeBack}`,
       );
     }
   }

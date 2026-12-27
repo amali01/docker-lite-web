@@ -197,8 +197,16 @@ port_listening() {
   return 0
 }
 
+# Started from the app menu there is no terminal, and a notification cuts a long reason off.
+fail() {
+  echo "DockLite failed to start. \$1" >&2
+  [ -t 2 ] || ! command -v notify-send > /dev/null || notify-send -u critical "DockLite failed to start" \\
+    "To see why, open a terminal and run: \$(printf %q "\$0") start" || true
+  exit 1
+}
+
 ensure_running() {
-  mkdir -p "\$DATA_DIR" || { echo "cannot create \$DATA_DIR" >&2; return 1; }
+  mkdir -p "\$DATA_DIR" || fail "Cannot create \$DATA_DIR."
   chmod 700 "\$DATA_DIR" || true
   # Serialize launches so a double-click can't spawn two servers that race on
   # the pidfile. The lock lives on fd 9 of a subshell, so it is released the
@@ -207,32 +215,36 @@ ensure_running() {
   # Every critical step is checked explicitly: when this function is called as
   # 'ensure_running || ...', bash suppresses errexit for its whole body.
   (
-    flock 9 || { echo "cannot acquire launch lock" >&2; exit 1; }
+    exec 9>"\$LOCK_FILE" || fail "Cannot open \$LOCK_FILE."
+    flock 9 || fail "Cannot lock \$LOCK_FILE."
 
     installed_pid > /dev/null && exit 0
     if port_listening; then
-      echo "Port \$PORT is in use by a process this launcher does not manage; refusing to start." >&2
-      exit 1
+      fail "Port \$PORT is in use by a process this launcher does not manage."
     fi
 
-    cd "\$APP_DIR" || { echo "cannot enter \$APP_DIR" >&2; exit 1; }
+    cd "\$APP_DIR" || fail "Cannot open \$APP_DIR."
+    log_start="\$(stat -c %s "\$DATA_DIR/docklite.log" 2>/dev/null || echo 0)"
+    # setsid: Ctrl-C in the terminal that ran this must not reach the server.
     # 9>&- closes the lock fd in the daemon: a long-lived server must not inherit
     # the flock, or it would hold the lock forever and deadlock later launches.
     DOCKLITE_REMOTE_ENABLED=1 DOCKLITE_HOST=127.0.0.1 DOCKLITE_PORT="\$PORT" \\
     DOCKLITE_AUTH_CONFIG_PATH="\$DATA_DIR/auth-config.json" \\
     DOCKLITE_ENGINE_TARGETS_PATH="\$DATA_DIR/engine-targets.json" \\
-    nohup "\$NODE_BIN" "\$APP_DIR/server.cjs" >> "\$DATA_DIR/docklite.log" 2>&1 9>&- &
-    echo \$! > "\$PID_FILE" || { echo "cannot write pidfile" >&2; exit 1; }
+    setsid nohup "\$NODE_BIN" "\$APP_DIR/server.cjs" >> "\$DATA_DIR/docklite.log" 2>&1 9>&- &
+    server_pid=\$!
+    echo "\$server_pid" > "\$PID_FILE" || { kill "\$server_pid"; fail "Cannot write \$PID_FILE."; }
 
     # A deadline, not a count: each check may itself take up to 2 s.
     deadline=\$((SECONDS + 20))
     while [ "\$SECONDS" -lt "\$deadline" ]; do
       curl -fsm 2 "\$URL/api/health" > /dev/null 2>&1 && exit 0
+      kill -0 "\$server_pid" 2>/dev/null || break
       sleep 0.1
     done
-    echo "DockLite failed to start; see \$DATA_DIR/docklite.log" >&2
-    exit 1
-  ) 9>"\$LOCK_FILE"
+    reason="\$(tail -c "+\$((log_start + 1))" "\$DATA_DIR/docklite.log" | sed -n 's/^DockLite cannot start: //p')" || true
+    fail "\${reason:-See \$DATA_DIR/docklite.log}"
+  )
 }
 
 stop_server() {

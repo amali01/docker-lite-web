@@ -52,7 +52,34 @@ log "Checking bundled runtime"
    Rebuild the bundle on (or for) this machine's platform."
 
 # --- stop a running install, then swap in the new files ----------------------
+# If anything fails or is interrupted (disk full, Ctrl-C, a build that does not start), put the previous version back and
+# leave it running if it was. The previous version is held in .old until the new one has started.
 WAS_RUNNING=0
+SWAP_STARTED=0
+NEW_STARTED=0
+LAUNCHER_BACKUP="$SHARE_DIR/launcher.old"
+rollback() {
+  local rc=$?
+  set +e
+  trap - EXIT
+  trap '' INT TERM HUP
+  if [ "$SWAP_STARTED" = 1 ] && [ "$rc" != 0 ]; then
+    log "Install failed (exit $rc) — restoring previous version"
+    # A half-started new server would keep the port.
+    [ "$NEW_STARTED" = 0 ] || "$BIN_PATH" stop || kill -9 "$(installed_pid)"
+    for part in "$APP_DIR" "$NODE_DIR"; do
+      # Without a backup there is nothing better to put back.
+      [ ! -d "$part.old" ] || { rm -rf "$part" && mv "$part.old" "$part"; }
+    done
+    [ ! -f "$LAUNCHER_BACKUP" ] || mv "$LAUNCHER_BACKUP" "$BIN_PATH"
+  fi
+  # setsid: the restored launcher may be an older one that does not shield its server from Ctrl-C.
+  [ "$rc" = 0 ] || [ "$WAS_RUNNING" = 0 ] || setsid "$BIN_PATH" start || log "The previous version did not start again"
+  exit "$rc"
+}
+trap rollback EXIT
+trap 'exit 130' INT TERM HUP
+
 if RUNNING_PID="$(installed_pid)"; then
   WAS_RUNNING=1
   log "Stopping running DockLite (pid $RUNNING_PID)"
@@ -66,25 +93,9 @@ fi
 log "Installing DockLite under $SHARE_DIR"
 mkdir -p "$DATA_DIR" && chmod 700 "$DATA_DIR"
 
-# Swap with rollback: if the copy is interrupted (disk full, Ctrl-C, error),
-# restore the previous app+runtime so the launcher never points at a partial or
-# mismatched install. The prior versions are held in .old until success.
-SWAP_STARTED=0
-rollback() {
-  local rc=$?
-  trap - EXIT
-  if [ "$SWAP_STARTED" = 1 ] && [ "$rc" != 0 ]; then
-    log "Install failed (exit $rc) — restoring previous version"
-    rm -rf "$APP_DIR" "$NODE_DIR"
-    [ -d "$APP_DIR.old" ] && mv "$APP_DIR.old" "$APP_DIR"
-    [ -d "$NODE_DIR.old" ] && mv "$NODE_DIR.old" "$NODE_DIR"
-  fi
-  exit "$rc"
-}
-trap rollback EXIT
-
-rm -rf "$APP_DIR.old" "$NODE_DIR.old"
+rm -rf "$APP_DIR.old" "$NODE_DIR.old" "$LAUNCHER_BACKUP"
 SWAP_STARTED=1
+[ ! -f "$BIN_PATH" ] || mv "$BIN_PATH" "$LAUNCHER_BACKUP"
 [ -d "$APP_DIR" ] && mv "$APP_DIR" "$APP_DIR.old"
 [ -d "$NODE_DIR" ] && mv "$NODE_DIR" "$NODE_DIR.old"
 cp -r "$HERE/app" "$APP_DIR"
@@ -131,40 +142,52 @@ port_listening() {
   return 0
 }
 
+# Started from the app menu there is no terminal, and a notification cuts a long reason off.
+fail() {
+  echo "DockLite failed to start. \$1" >&2
+  [ -t 2 ] || ! command -v notify-send > /dev/null || notify-send -u critical "DockLite failed to start" \\
+    "To see why, open a terminal and run: \$(printf %q "\$0") start" || true
+  exit 1
+}
+
 ensure_running() {
-  mkdir -p "\$DATA_DIR" || { echo "cannot create \$DATA_DIR" >&2; return 1; }
+  mkdir -p "\$DATA_DIR" || fail "Cannot create \$DATA_DIR."
   chmod 700 "\$DATA_DIR" || true
   # Serialize launches so a double-click can't spawn two servers that race on
   # the pidfile. The lock lives on fd 9 of a subshell, so it is released the
   # instant the check-and-start section ends — before any exec xdg-open, which
   # would otherwise inherit the fd and hold the lock for the browser's lifetime.
   (
-    flock 9 || { echo "cannot acquire launch lock" >&2; exit 1; }
+    exec 9>"\$LOCK_FILE" || fail "Cannot open \$LOCK_FILE."
+    flock 9 || fail "Cannot lock \$LOCK_FILE."
 
     installed_pid > /dev/null && exit 0
     if port_listening; then
-      echo "Port \$PORT is in use by a process this launcher does not manage; refusing to start." >&2
-      exit 1
+      fail "Port \$PORT is in use by a process this launcher does not manage."
     fi
 
-    cd "\$APP_DIR" || { echo "cannot enter \$APP_DIR" >&2; exit 1; }
+    cd "\$APP_DIR" || fail "Cannot open \$APP_DIR."
+    log_start="\$(stat -c %s "\$DATA_DIR/docklite.log" 2>/dev/null || echo 0)"
+    # setsid: Ctrl-C in the terminal that ran this must not reach the server.
     # 9>&- closes the lock fd in the daemon: a long-lived server must not inherit
     # the flock, or it would hold the lock forever and deadlock later launches.
     DOCKLITE_REMOTE_ENABLED=1 DOCKLITE_HOST=127.0.0.1 DOCKLITE_PORT="\$PORT" \\
     DOCKLITE_AUTH_CONFIG_PATH="\$DATA_DIR/auth-config.json" \\
     DOCKLITE_ENGINE_TARGETS_PATH="\$DATA_DIR/engine-targets.json" \\
-    nohup "\$NODE_BIN" "\$APP_DIR/server.cjs" >> "\$DATA_DIR/docklite.log" 2>&1 9>&- &
-    echo \$! > "\$PID_FILE" || { echo "cannot write pidfile" >&2; exit 1; }
+    setsid nohup "\$NODE_BIN" "\$APP_DIR/server.cjs" >> "\$DATA_DIR/docklite.log" 2>&1 9>&- &
+    server_pid=\$!
+    echo "\$server_pid" > "\$PID_FILE" || { kill "\$server_pid"; fail "Cannot write \$PID_FILE."; }
 
     # A deadline, not a count: each check may itself take up to 2 s.
     deadline=\$((SECONDS + 20))
     while [ "\$SECONDS" -lt "\$deadline" ]; do
       curl -fsm 2 "\$URL/api/health" > /dev/null 2>&1 && exit 0
+      kill -0 "\$server_pid" 2>/dev/null || break
       sleep 0.1
     done
-    echo "DockLite failed to start; see \$DATA_DIR/docklite.log" >&2
-    exit 1
-  ) 9>"\$LOCK_FILE"
+    reason="\$(tail -c "+\$((log_start + 1))" "\$DATA_DIR/docklite.log" | sed -n 's/^DockLite cannot start: //p')" || true
+    fail "\${reason:-See \$DATA_DIR/docklite.log}"
+  )
 }
 
 stop_server() {
@@ -234,11 +257,12 @@ chmod 644 "$DESKTOP_PATH"
 command -v update-desktop-database > /dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 command -v gtk-update-icon-cache > /dev/null && gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
-if [ "$WAS_RUNNING" = 1 ]; then
-  log "Restarting DockLite"
-  "$BIN_PATH" start || log "start failed — launch it from the app menu once Docker is available"
-fi
+log "Starting the new version"
+NEW_STARTED=1
+"$BIN_PATH" start || die "the new version did not start"
+[ "$WAS_RUNNING" = 1 ] || "$BIN_PATH" stop
 
-rm -rf "$APP_DIR.old" "$NODE_DIR.old"
+trap - EXIT INT TERM HUP
+rm -rf "$APP_DIR.old" "$NODE_DIR.old" "$LAUNCHER_BACKUP"
 log "Installed. Launch DockLite from your app menu, or run: $BIN_PATH"
 printf '    (Requires Docker running and your user in the docker group.)\n'

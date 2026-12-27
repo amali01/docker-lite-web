@@ -35,9 +35,11 @@ Whoever controls DockLite controls the Docker socket, which with a normal Docker
 - **The sign-in token never goes in a URL.** While login is on, log streams and terminals use a single-use ticket that expires in 30 seconds.
 - **The browser stores the sign-in token and nothing else secret.** Login and engine responses never include password hashes or
   credential paths. Container details do show whatever Docker reports, including environment variables.
-- **Changing the password or turning login back on ends every other sign-in.** Terminals and log streams that are already open stay open until they are closed.
-- **`auth-config.json` is written for its owner only.** The server refuses to start if its permissions let another user edit it, or if
+- **Changing the password ends every other sign-in, and turning login back on ends all of them.** Terminals and log streams that are already open stay open until they are closed.
+- **`auth-config.json` is written for its owner only.** The server refuses to start if its permissions let other users edit it, or if
   another user owns it. As root, which is how Compose runs it, the owner is not checked.
+- **After 5 failed logins in a minute, an IP address has to wait.** Proxy headers are ignored, so everyone behind one proxy shares
+  that limit.
 - **Remote engines use SSH or TCP with TLS.** Plain TCP is rejected, and an SSH host must match `known_hosts`.
 - **SSH and TLS file paths entered in the browser must be inside `DOCKLITE_CREDENTIAL_DIRS`.** Most failed connection tests
   return one general message and log the reason, so they say little about the network or the host's files.

@@ -139,6 +139,7 @@ describe("AuthConfigStore", () => {
     await expect(store.read()).rejects.toMatchObject({
       status: 500,
       code: "auth_config_invalid",
+      message: expect.stringContaining("turns Require login off"),
     });
   });
 
@@ -178,17 +179,17 @@ describe("AuthConfigStore", () => {
   it.each([
     ["its group", 0o620],
     ["anyone", 0o602],
-  ])("refuses a config file that %s could have edited", async (_label, mode) => {
+  ])("refuses a config file that %s can edit, until the owner takes it back", async (_label, mode) => {
     const { dir, filePath, store } = await createStore();
     tmpDirs.push(dir);
 
-    await mkdir(dirname(filePath), { recursive: true });
+    await mkdir(dirname(filePath));
     await writeFile(filePath, JSON.stringify(validStoredConfig));
     await chmod(filePath, mode);
 
     await expect(store.read()).rejects.toMatchObject({
       code: "insecure_path_permissions",
-      message: expect.stringContaining(`chmod 600 '${filePath}'`),
+      message: expect.stringMatching(/turns Require login off.*run: chmod 600 '.*auth-config\.json'$/),
     });
 
     await chmod(filePath, 0o600);
@@ -206,23 +207,15 @@ describe("AuthConfigStore", () => {
 
     try {
       getuid.mockReturnValue(owner + 1);
-      await expect(store.read()).rejects.toMatchObject({ code: "insecure_path_permissions" });
+      await expect(store.read()).rejects.toMatchObject({
+        code: "insecure_path_permissions",
+        message: expect.stringContaining(`sudo chown ${owner + 1} '${filePath}'`),
+      });
 
       getuid.mockReturnValue(0);
       await expect(store.read()).resolves.toMatchObject({ adminUsername: "bootstrap-admin" });
     } finally {
       getuid.mockRestore();
     }
-  });
-
-  it("tightens a loose storage folder instead of refusing it, as a fresh clone has one", async () => {
-    const { dir, authDir, store } = await createStore();
-    tmpDirs.push(dir);
-
-    await mkdir(authDir);
-    await chmod(authDir, 0o775);
-    await store.read();
-
-    expect((await stat(authDir)).mode & 0o777).toBe(0o700);
   });
 });

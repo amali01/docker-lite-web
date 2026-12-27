@@ -1,11 +1,34 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+
+function spawnServer(dir: string, port: number) {
+  return spawn("node_modules/.bin/tsx", ["server/src/index.ts"], { env: {
+    ...process.env, DOCKLITE_ADAPTER: "mock", DOCKLITE_PORT: String(port), DOCKLITE_HOST: "127.0.0.1",
+    DOCKLITE_AUTH_CONFIG_PATH: join(dir, "auth.json"), DOCKLITE_ENGINE_TARGETS_PATH: join(dir, "targets.json"),
+  }, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+// The launchers show users this line.
+it("says on one line why it cannot start", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "docklite-refusal-"));
+  try {
+    await writeFile(join(dir, "auth.json"), "{}", { mode: 0o600 });
+    const server = spawnServer(dir, 0);
+    let errors = "";
+    server.stderr.on("data", (data: Buffer) => { errors += data.toString(); });
+    const [code] = await once(server, "close");
+    expect(code).toBe(1);
+    expect(errors).toMatch(/^DockLite cannot start: The login settings in .*change the password in Settings\.$/m);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30_000);
 
 // Against the real server process: index.ts starts one on import, so its upgrade handler cannot be tested in here.
 describe("upgrade handling", () => {
@@ -22,10 +45,7 @@ describe("upgrade handling", () => {
     port = address.port;
     await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
     dir = await mkdtemp(join(tmpdir(), "docklite-upgrade-"));
-    const server = spawn("node_modules/.bin/tsx", ["server/src/index.ts"], { env: {
-      ...process.env, DOCKLITE_ADAPTER: "mock", DOCKLITE_PORT: String(port), DOCKLITE_HOST: "127.0.0.1",
-      DOCKLITE_AUTH_CONFIG_PATH: join(dir, "auth.json"), DOCKLITE_ENGINE_TARGETS_PATH: join(dir, "targets.json"),
-    }, stdio: ["ignore", "pipe", "pipe"] });
+    const server = spawnServer(dir, port);
     child = server;
     await new Promise<void>((resolve, reject) => {
       server.stdout.on("data", (data: Buffer) => { if (data.toString().includes("listening on")) resolve(); });
